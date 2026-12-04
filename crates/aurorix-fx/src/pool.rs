@@ -48,7 +48,7 @@ mod tests {
     use super::*;
     use crate::plate::Plate;
     use crate::recipe::compose;
-    use crate::timeline::stage;
+    use crate::stage::stage;
 
     #[test]
     fn pooled_engines_return_to_the_pool() {

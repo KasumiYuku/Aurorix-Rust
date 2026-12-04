@@ -28,7 +28,6 @@ aurorix-assets = { path = "crates/aurorix-assets" }
 aurorix-matcher = { path = "crates/aurorix-matcher" }
 arc-swap = "1"
 nucleo-matcher = "0.3"
-fast_image_resize = "6"
 pinyin = "0.10"
 rapidfuzz = "0.5"
 unicode-normalization = "0.1"

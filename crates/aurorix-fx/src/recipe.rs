@@ -1,128 +1,78 @@
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
-use crate::effect::{conflicts, Category, Effect};
+pub(crate) const VARIANT_GLITCH: &str = "glitch";
 
-pub const BUDGET: f64 = 1.60;
+pub(crate) const VARIANT_WARP: &str = "warp";
 
-pub const HERO_MIN_WEIGHT: f64 = 0.55;
+pub(crate) const VARIANT_COLOR: &str = "color";
 
-pub const RECIPE_SALT: u64 = 0xA17C_0FF5_EED2_1B3D;
+pub(crate) const VARIANT_POLAR: &str = "polar";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Recipe {
-    pub hero: Effect,
-    pub complement: Option<Effect>,
-    pub texture: Effect,
+pub(crate) const VARIANT_OUTLINE: &str = "outline";
+
+pub(crate) const VARIANT_HUE: &str = "hue";
+
+pub(crate) const VARIANT_CHART: &str = "chart";
+
+pub const VARIANT_SALT: u64 = 0x5EED_2A17_0BAD_F00D;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Variant {
+    Glitch,
+    Warp,
+    Color,
+    Polar,
+    Outline,
+    Hue,
+    Chart,
 }
 
-impl Default for Recipe {
+pub const VARIANTS: [Variant; 6] = [
+    Variant::Glitch,
+    Variant::Warp,
+    Variant::Color,
+    Variant::Polar,
+    Variant::Outline,
+    Variant::Hue,
+];
+
+impl Variant {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Glitch => VARIANT_GLITCH,
+            Self::Warp => VARIANT_WARP,
+            Self::Color => VARIANT_COLOR,
+            Self::Polar => VARIANT_POLAR,
+            Self::Outline => VARIANT_OUTLINE,
+            Self::Hue => VARIANT_HUE,
+            Self::Chart => VARIANT_CHART,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Glitch => "信号干扰",
+            Self::Warp => "空间扭曲",
+            Self::Color => "色卡量化",
+            Self::Polar => "极坐标",
+            Self::Outline => "线稿",
+            Self::Hue => "色相",
+            Self::Chart => "谱面遮挡",
+        }
+    }
+}
+
+impl Default for Variant {
     fn default() -> Self {
-        Self {
-            hero: Effect::Warp,
-            complement: None,
-            texture: Effect::Scanlines,
-        }
+        Self::Glitch
     }
 }
 
-impl Recipe {
-    pub fn weight(&self) -> f64 {
-        self.hero.weight()
-            + self.complement.map(Effect::weight).unwrap_or(0.0)
-            + self.texture.weight()
-    }
-
-    pub fn effects(&self) -> Vec<Effect> {
-        let mut list = vec![self.hero];
-        if let Some(complement) = self.complement {
-            list.push(complement);
-        }
-        list.push(self.texture);
-        list
-    }
-
-    pub fn codes(&self) -> String {
-        self.effects()
-            .iter()
-            .map(|effect| effect.code())
-            .collect::<Vec<&str>>()
-            .join("+")
-    }
-
-    pub fn names_zh(&self) -> String {
-        self.effects()
-            .iter()
-            .map(|effect| effect.name_zh())
-            .collect::<Vec<&str>>()
-            .join(" + ")
-    }
-
-    pub fn is_valid(&self) -> bool {
-        if self.hero.weight() < HERO_MIN_WEIGHT {
-            return false;
-        }
-        if self.texture.category() != Category::Texture {
-            return false;
-        }
-        if let Some(complement) = self.complement {
-            if complement.category() == self.hero.category() {
-                return false;
-            }
-        }
-        if self.weight() > BUDGET {
-            return false;
-        }
-        !conflicts(&self.effects())
-    }
-}
-
-pub fn heroes() -> Vec<Effect> {
-    Effect::ALL
-        .iter()
-        .copied()
-        .filter(|effect| effect.weight() >= HERO_MIN_WEIGHT)
-        .collect()
-}
-
-pub fn textures() -> Vec<Effect> {
-    Effect::ALL
-        .iter()
-        .copied()
-        .filter(|effect| effect.category() == Category::Texture)
-        .collect()
-}
-
-pub fn variants() -> Vec<Recipe> {
-    let mut out = Vec::new();
-    for hero in heroes() {
-        for complement in std::iter::once(None).chain(Effect::ALL.iter().copied().map(Some)) {
-            for texture in textures() {
-                let recipe = Recipe {
-                    hero,
-                    complement,
-                    texture,
-                };
-                if recipe.is_valid() {
-                    out.push(recipe);
-                }
-            }
-        }
-    }
-    out
-}
+pub type Recipe = Variant;
 
 pub fn compose(seed: u64) -> Recipe {
-    let all = variants();
-    if all.is_empty() {
-        return Recipe {
-            hero: Effect::Warp,
-            complement: None,
-            texture: Effect::Scanlines,
-        };
-    }
-    let mut rng = StdRng::seed_from_u64(seed ^ RECIPE_SALT);
-    let index = rng.gen_range(0..all.len());
-    all[index].clone()
+    let mut rng = StdRng::seed_from_u64(seed ^ VARIANT_SALT);
+    VARIANTS[rng.gen_range(0..VARIANTS.len())]
 }
 
 #[cfg(test)]
@@ -130,78 +80,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn variants_are_all_valid_and_plentiful() {
-        let all = variants();
-        assert!(all.len() >= 96, "{}", all.len());
-        for recipe in &all {
-            assert!(recipe.is_valid(), "{}", recipe.codes());
-            assert!(recipe.weight() <= BUDGET, "{}", recipe.codes());
-            assert_eq!(recipe.texture.category(), Category::Texture);
-        }
-    }
-
-    #[test]
-    fn every_new_hero_clears_the_threshold() {
-        let pool = heroes();
-        for effect in [
-            Effect::TileShuffle,
-            Effect::Voronoi,
-            Effect::Spotlight,
-            Effect::Duotone,
-            Effect::NeonEdge,
-            Effect::PrismEcho,
-        ] {
-            assert!(
-                pool.contains(&effect),
-                "{} 权重 {} 低于主角门槛 {}",
-                effect.code(),
-                effect.weight(),
-                HERO_MIN_WEIGHT
-            );
-        }
-    }
-
-    #[test]
-    fn compose_is_deterministic() {
-        for seed in [0_u64, 1, 7, 12345, u64::MAX] {
-            assert_eq!(compose(seed), compose(seed));
-        }
-    }
-
-    #[test]
-    fn compose_covers_every_hero_and_stays_valid() {
-        let mut seen = std::collections::BTreeSet::new();
-        for seed in 0..2000_u64 {
+    fn compose_stays_inside_the_playable_variants() {
+        for seed in 0..256_u64 {
             let recipe = compose(seed);
-            assert!(recipe.is_valid(), "{}", recipe.codes());
-            assert!(!conflicts(&recipe.effects()));
-            seen.insert(recipe.hero);
-            let _ = seen.insert(recipe.texture);
-            if let Some(complement) = recipe.complement {
-                seen.insert(complement);
+            assert!(VARIANTS.contains(&recipe));
+            assert!(!recipe.key().is_empty());
+            assert!(!recipe.name().is_empty());
+        }
+    }
+
+    #[test]
+    fn every_variant_is_reachable() {
+        let mut seen = Vec::new();
+        for seed in 0..512_u64 {
+            let recipe = compose(seed);
+            if !seen.contains(&recipe) {
+                seen.push(recipe);
             }
         }
-        for effect in Effect::ALL {
-            assert!(seen.contains(&effect), "{}", effect.code());
-        }
+        assert_eq!(seen.len(), VARIANTS.len());
     }
 
     #[test]
-    fn compose_is_diverse() {
-        let mut distinct = std::collections::BTreeSet::new();
-        for seed in 0..2000_u64 {
-            distinct.insert(compose(seed).codes());
-        }
-        assert!(distinct.len() >= 120, "{}", distinct.len());
-    }
-
-    #[test]
-    fn complement_never_shares_the_hero_category() {
-        for seed in 0..2000_u64 {
-            let recipe = compose(seed);
-            if let Some(complement) = recipe.complement {
-                assert_ne!(complement.category(), recipe.hero.category());
-            }
-        }
+    fn distinct_seeds_spread_across_variants() {
+        let counts = VARIANTS
+            .iter()
+            .map(|variant| {
+                (0..600_u64)
+                    .filter(|seed| compose(*seed) == *variant)
+                    .count()
+            })
+            .collect::<Vec<_>>();
+        assert!(counts.iter().all(|count| *count > 40));
     }
 }
