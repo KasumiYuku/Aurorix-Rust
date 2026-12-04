@@ -191,7 +191,7 @@ async fn passive_expiry_in_http_200_degrades_to_active() {
 }
 
 #[tokio::test]
-async fn duplicate_msg_seq_degrades_to_active() {
+async fn duplicate_on_first_attempt_retries_with_fresh_seq() {
     let server = MockServer::with_script(vec![
         MockResponse::platform(40054005, "消息被去重"),
         MockResponse::ok_id("m2"),
@@ -204,13 +204,35 @@ async fn duplicate_msg_seq_degrades_to_active() {
     let outcome = api
         .send(&group_target(), &outbound)
         .await
-        .expect("重复 msg_seq 要降级为主动消息");
-    assert_eq!(server.api_count(), 2, "被动失败后必须再走主动通道");
+        .expect("首次被去重要换序号重试成功");
+    assert_eq!(server.api_count(), 2, "首次命中去重码必须重发而不是吞掉");
+    let first = server.api_requests()[0].json();
     let second = server.api_requests()[1].json();
-    assert!(second.get("msg_seq").is_none());
-    assert!(second.get("msg_id").is_none());
-    assert!(outcome.delivered_active);
-    assert!(outcome.fallback);
+    assert_eq!(first["msg_id"], "m1");
+    assert_eq!(second["msg_id"], "m1", "换序号仍走同一条被动锚点");
+    assert_ne!(first["msg_seq"], second["msg_seq"], "msg_seq 必须递增");
+    assert!(!outcome.fallback, "换序号重发成功不算降级");
+    assert!(!outcome.delivered_active);
+}
+
+#[tokio::test]
+async fn duplicate_on_retry_counts_as_delivered() {
+    let server = MockServer::with_script(vec![
+        MockResponse::platform(50055001, "消息发送异常"),
+        MockResponse::platform(40054005, "消息被去重"),
+    ])
+    .await;
+    let api = server.api();
+    let outbound = Outbound::text("x")
+        .with_msg_id("m1")
+        .with_budget(SeqBudget::shared());
+    let outcome = api
+        .send(&group_target(), &outbound)
+        .await
+        .expect("重试命中去重码说明前一次已投递");
+    assert_eq!(server.api_count(), 2);
+    assert!(!outcome.fallback);
+    assert!(!outcome.delivered_active);
 }
 
 #[tokio::test]

@@ -91,7 +91,7 @@ pub trait ReplyTransport: Send + Sync {
     fn upload_image<'a>(
         &'a self,
         target: &'a Target,
-        data: Vec<u8>,
+        data: Bytes,
         filename: String,
     ) -> BoxFuture<'a, Result<MediaResult, ApiError>> {
         let _ = (target, data, filename);
@@ -167,7 +167,7 @@ impl ReplyTransport for BotApi {
     fn upload_image<'a>(
         &'a self,
         target: &'a Target,
-        data: Vec<u8>,
+        data: Bytes,
         filename: String,
     ) -> BoxFuture<'a, Result<MediaResult, ApiError>> {
         Box::pin(async move { BotApi::upload_image(self, target, data, filename).await })
@@ -190,7 +190,7 @@ impl ReplyTransport for BotApi {
                 msg_id.as_deref(),
                 &filename,
                 &mime_type,
-                &data,
+                data,
             )
             .await
         })

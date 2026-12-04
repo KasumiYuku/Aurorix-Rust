@@ -6,6 +6,7 @@ use reqwest::Method;
 
 use crate::api::BotApi;
 use crate::error::ApiError;
+use crate::outbound::MESSAGE_TIMEOUT;
 
 pub const RECALL_WINDOW: Duration = Duration::from_secs(120);
 pub const RECALL_GRACE: Duration = Duration::from_millis(400);
@@ -84,7 +85,9 @@ impl BotApi {
         if hide_tip {
             url.push_str("?hidetip=true");
         }
-        self.do_bytes(Method::DELETE, &url, None).await.map(|_| ())
+        self.do_bytes(Method::DELETE, &url, None, MESSAGE_TIMEOUT)
+            .await
+            .map(|_| ())
     }
 
     pub async fn recall_batch(&self, target: &Target, olds: &[SentBatch]) -> RecallReport {

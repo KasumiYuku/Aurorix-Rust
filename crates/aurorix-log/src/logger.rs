@@ -10,7 +10,7 @@ use crate::error::LogError;
 use crate::file::{FileOptions, FileSink};
 use crate::format::{ColorMode, FormatOptions};
 use crate::level::Level;
-use crate::record::LogRecord;
+use crate::record::{LogFields, LogRecord};
 use crate::ring::{
     Ring, RingFilter, RingStats, RingSummary, DEFAULT_RING_BYTES, DEFAULT_RING_CAPACITY,
 };
@@ -202,7 +202,7 @@ impl Logger {
         }
     }
 
-    pub fn log(&self, level: Level, module: &str, msg: &str, fields: BTreeMap<String, String>) {
+    pub fn log(&self, level: Level, module: &str, msg: &str, fields: LogFields) {
         self.emit(level, module, msg, fields, None);
     }
 
@@ -211,7 +211,7 @@ impl Logger {
         level: Level,
         module: &str,
         msg: &str,
-        fields: BTreeMap<String, String>,
+        fields: LogFields,
         duration: Duration,
     ) {
         self.emit(level, module, msg, fields, Some(duration));
@@ -222,7 +222,7 @@ impl Logger {
         level: Level,
         module: &str,
         msg: &str,
-        fields: BTreeMap<String, String>,
+        fields: LogFields,
         duration: Option<Duration>,
     ) {
         if !self.enabled(level) {
@@ -354,7 +354,7 @@ impl ModuleHandle {
         self.logger.log(level, &self.module, msg, BTreeMap::new());
     }
 
-    pub fn log_fields(&self, level: Level, msg: &str, fields: BTreeMap<String, String>) {
+    pub fn log_fields(&self, level: Level, msg: &str, fields: LogFields) {
         self.logger.log(level, &self.module, msg, fields);
     }
 
@@ -362,7 +362,7 @@ impl ModuleHandle {
         &self,
         level: Level,
         msg: &str,
-        fields: BTreeMap<String, String>,
+        fields: LogFields,
         duration: Duration,
     ) {
         self.logger

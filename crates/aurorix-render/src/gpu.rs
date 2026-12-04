@@ -205,13 +205,13 @@ pub fn cached() -> &'static GpuSupport {
 fn report(support: &GpuSupport, mode: GpuMode) {
     let logger = module(MODULE);
     let mut fields = std::collections::BTreeMap::new();
-    fields.insert(String::from("mode"), mode.as_str().to_string());
-    fields.insert(String::from("backend"), support.describe());
+    fields.insert("mode".into(), mode.as_str().to_string());
+    fields.insert("backend".into(), support.describe());
     match support {
         GpuSupport::Available(info) => {
-            fields.insert(String::from("device"), info.device_name.clone());
-            fields.insert(String::from("kind"), info.kind.label().to_string());
-            fields.insert(String::from("api_version"), info.api_version_text());
+            fields.insert("device".into(), info.device_name.clone());
+            fields.insert("kind".into(), info.kind.label().to_string());
+            fields.insert("api_version".into(), info.api_version_text());
             logger.log_fields(Level::Info, "渲染硬件加速已启用", fields);
         }
         GpuSupport::Disabled => {
@@ -222,7 +222,7 @@ fn report(support: &GpuSupport, mode: GpuMode) {
                 GpuMode::On => Level::Warn,
                 _ => Level::Debug,
             };
-            fields.insert(String::from("reason"), reason.clone());
+            fields.insert("reason".into(), reason.clone());
             logger.log_fields(level, "没有可用的 GPU 上下文, 使用 CPU 多线程光栅", fields);
         }
     }
@@ -251,7 +251,7 @@ pub fn note_failure(reason: &str) {
     let _ = FAILURE_REASON.set(reason.to_string());
     if first {
         let mut fields = std::collections::BTreeMap::new();
-        fields.insert(String::from("reason"), reason.to_string());
+        fields.insert("reason".into(), reason.to_string());
         module(MODULE).log_fields(
             Level::Warn,
             "GPU 渲染失败, 后续全部回退 CPU 多线程光栅",

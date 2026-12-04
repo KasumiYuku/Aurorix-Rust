@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
+use reqwest::header::HeaderValue;
 use serde_json::Value;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -11,10 +12,18 @@ pub const DEFAULT_TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
 pub const EXPIRY_MARGIN: Duration = Duration::from_secs(50);
 pub const FAILURE_COOLDOWN: Duration = Duration::from_secs(3);
 
+pub const TOKEN_PREFIX: &str = "QQBot ";
+
 #[derive(Debug, Default)]
 struct Cached {
     token: String,
+    header: Option<HeaderValue>,
     expire_at: Option<Instant>,
+}
+
+pub fn auth_value(token: &str) -> Result<HeaderValue, ApiError> {
+    HeaderValue::from_str(&format!("{TOKEN_PREFIX}{token}"))
+        .map_err(|err| ApiError::Token(format!("无法构造鉴权头: {err}")))
 }
 
 impl Cached {
@@ -73,17 +82,29 @@ impl TokenManager {
     }
 
     pub async fn get(&self) -> Result<String, ApiError> {
+        Ok(self.snapshot().await?.token.clone())
+    }
+
+    pub async fn header(&self) -> Result<HeaderValue, ApiError> {
+        let cached = self.snapshot().await?;
+        if let Some(header) = &cached.header {
+            return Ok(header.clone());
+        }
+        auth_value(&cached.token)
+    }
+
+    async fn snapshot(&self) -> Result<Arc<Cached>, ApiError> {
         {
-            let snapshot = self.cached.load();
-            if snapshot.valid(Instant::now()) {
-                return Ok(snapshot.token.clone());
+            let cached = self.cached.load_full();
+            if cached.valid(Instant::now()) {
+                return Ok(cached);
             }
         }
         let _guard = self.gate.lock().await;
         {
-            let snapshot = self.cached.load();
-            if snapshot.valid(Instant::now()) {
-                return Ok(snapshot.token.clone());
+            let cached = self.cached.load_full();
+            if cached.valid(Instant::now()) {
+                return Ok(cached);
             }
         }
         if let Some((at, message)) = self.recent_failure() {
@@ -93,15 +114,18 @@ impl TokenManager {
         }
         match self.fetch().await {
             Ok((token, ttl)) => {
+                let header = auth_value(&token)?;
                 let expire_at = Instant::now().checked_add(ttl);
-                self.cached.store(Arc::new(Cached {
-                    token: token.clone(),
+                let cached = Arc::new(Cached {
+                    token,
+                    header: Some(header),
                     expire_at,
-                }));
+                });
+                self.cached.store(Arc::clone(&cached));
                 if let Ok(mut slot) = self.failure.lock() {
                     *slot = None;
                 }
-                Ok(token)
+                Ok(cached)
             }
             Err(err) => {
                 let message = err.to_string();
@@ -187,19 +211,24 @@ mod tests {
         assert!(!empty.valid(now), "空 token 不算有效");
         let alive = Cached {
             token: String::from("t"),
+            header: None,
             expire_at: Some(now + Duration::from_secs(1)),
         };
         assert!(alive.valid(now));
         let dying = Cached {
             token: String::from("t"),
+            header: None,
             expire_at: Some(now - Duration::from_secs(1)),
         };
         assert!(!dying.valid(now), "过期 token 不算有效");
         let no_expiry = Cached {
             token: String::from("t"),
+            header: None,
             expire_at: None,
         };
         assert!(!no_expiry.valid(now), "没有过期时间不算有效");
+        let header = auth_value("t").expect("鉴权头");
+        assert_eq!(header.to_str().expect("ascii"), "QQBot t");
     }
 
     #[test]

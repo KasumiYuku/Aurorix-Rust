@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -622,10 +623,10 @@ impl ImageHost {
     }
 }
 
-fn warn_asset(message: &str, fields: &[(&str, String)]) {
+fn warn_asset(message: &str, fields: &[(&'static str, String)]) {
     let mut map = BTreeMap::new();
     for (key, value) in fields {
-        map.insert((*key).to_string(), value.clone());
+        map.insert(Cow::Borrowed(*key), value.clone());
     }
     module("assets").log_fields(Level::Warn, message, map);
 }

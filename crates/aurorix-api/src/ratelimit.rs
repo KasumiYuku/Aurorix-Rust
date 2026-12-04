@@ -9,6 +9,12 @@ pub const PUSH_KEY: &str = "push";
 pub const PUSH_RATE_LIMIT: u32 = 20;
 pub const PUSH_RATE_WINDOW: Duration = Duration::from_secs(60);
 
+pub const CHANNEL_KEY: &str = "channel";
+pub const CHANNEL_RATE_LIMIT: u32 = 5;
+pub const CHANNEL_RATE_WINDOW: Duration = Duration::from_secs(1);
+
+pub const TRACKED_LIMIT: usize = 2048;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Window {
     limit: u32,
@@ -27,6 +33,7 @@ impl RateLimiter {
             hits: DashMap::new(),
         };
         limiter.configure(PUSH_KEY, PUSH_RATE_LIMIT, PUSH_RATE_WINDOW);
+        limiter.configure(CHANNEL_KEY, CHANNEL_RATE_LIMIT, CHANNEL_RATE_WINDOW);
         limiter
     }
 
@@ -68,6 +75,37 @@ impl RateLimiter {
         Ok(())
     }
 
+    pub fn check_dynamic(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
+        let now = Instant::now();
+        if self.hits.len() >= TRACKED_LIMIT {
+            self.settle(window.max(Duration::from_secs(60)));
+        }
+        let mut hits = self.hits.entry(key.to_string()).or_default();
+        while let Some(front) = hits.front() {
+            if now.duration_since(*front) < window {
+                break;
+            }
+            hits.pop_front();
+        }
+        if hits.len() >= limit as usize {
+            return Err(ApiError::RateLimited {
+                key: key.to_string(),
+                limit,
+                window_ms: window.as_millis() as u64,
+            });
+        }
+        hits.push_back(now);
+        Ok(())
+    }
+
+    fn settle(&self, window: Duration) {
+        let now = Instant::now();
+        self.hits.retain(|_, hits| {
+            hits.back()
+                .map(|at| now.duration_since(*at) < window)
+                .unwrap_or(false)
+        });
+    }
     pub fn remaining(&self, key: &str) -> u32 {
         let Some(rule) = self.rules.get(key).map(|entry| *entry) else {
             return u32::MAX;

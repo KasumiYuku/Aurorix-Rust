@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -13,6 +14,8 @@ pub const TRUNCATION_MARK: &str = "…(截断)";
 pub const RECORD_OVERHEAD_BYTES: usize = 64;
 
 pub const DURATION_BYTES: usize = 8;
+pub type LogFields = BTreeMap<Cow<'static, str>, String>;
+
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogRecord {
@@ -29,7 +32,7 @@ pub struct LogRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub fields: BTreeMap<String, String>,
+    pub fields: BTreeMap<Cow<'static, str>, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
 }
@@ -39,7 +42,7 @@ impl LogRecord {
         level: Level,
         module: impl Into<String>,
         msg: impl Into<String>,
-        fields: BTreeMap<String, String>,
+        fields: BTreeMap<Cow<'static, str>, String>,
     ) -> Self {
         Self {
             id: 0,
@@ -152,7 +155,7 @@ mod tests {
             Level::Info,
             "gateway",
             "abc",
-            BTreeMap::from([("k".to_string(), "vv".to_string())]),
+            BTreeMap::from([("k".into(), "vv".to_string())]),
         );
         assert_eq!(record.size(), 3 + 7 + 4 + 1 + 2 + RECORD_OVERHEAD_BYTES);
     }

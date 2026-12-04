@@ -175,7 +175,7 @@ async fn small_upload_goes_single_shot_with_base64() {
         MockServer::with_script(vec![MockResponse::json(r#"{"file_info":"fi-2","ttl":60}"#)]).await;
     let api = server.api();
     let result = api
-        .upload_image(&Target::new(Scene::C2c, "u1"), b"abc".to_vec(), "a.png")
+        .upload_image(&Target::new(Scene::C2c, "u1"), bytes::Bytes::from_static(b"abc"), "a.png")
         .await
         .expect("小文件走单次上传");
     assert_eq!(result.file_info, "fi-2");
@@ -196,7 +196,7 @@ async fn threshold_switch_forces_chunked() {
     let api = server.api();
     api.set_upload_threshold(4);
     let _ = api
-        .upload_image(&Target::new(Scene::Group, "g1"), b"hello".to_vec(), "a.png")
+        .upload_image(&Target::new(Scene::Group, "g1"), bytes::Bytes::from_static(b"hello"), "a.png")
         .await;
     assert_eq!(
         server.api_requests()[0].path,

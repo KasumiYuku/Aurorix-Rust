@@ -1,8 +1,10 @@
+use bytes::Bytes;
 use reqwest::Method;
 use serde_json::json;
 
 use crate::api::BotApi;
 use crate::error::ApiError;
+use crate::outbound::MESSAGE_TIMEOUT;
 
 pub const INTERACTION_ACK_CODE: i64 = 0;
 
@@ -19,7 +21,7 @@ impl BotApi {
         }
         let url = self.endpoint(&interaction_path(interaction_id));
         let body = serde_json::to_vec(&json!({ "code": INTERACTION_ACK_CODE }))?;
-        self.do_bytes(Method::PUT, &url, Some(body.as_slice()))
+        self.do_bytes(Method::PUT, &url, Some(Bytes::from(body)), MESSAGE_TIMEOUT)
             .await
             .map(|_| ())
     }

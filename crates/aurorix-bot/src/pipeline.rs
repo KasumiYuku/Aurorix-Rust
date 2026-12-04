@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,13 +11,14 @@ use aurorix_api::{
 use aurorix_buttons::{FooterAction, FooterBucket, FooterDedup, FooterHub, FooterScope, Keyboard};
 use aurorix_core::{Scene, Target};
 use aurorix_gateway::ProtocolEvent;
-use aurorix_log::{Level, Logger};
+use aurorix_log::{Level, LogFields, Logger};
 use aurorix_render::RenderError;
 use aurorix_plugin::{
     Attachment, AtPart, CallbackBook, CallbackRequest, ImageSource, Incoming, InvocationSender,
     Media, Outgoing, Part, RateLimiter, RenderCard, ReplyKind, Router, Stage, MEDIA_IMAGE,
 };
 use dashmap::DashMap;
+use futures_util::StreamExt;
 use serde_json::json;
 
 use crate::config::{BotConfig, LiveSettings};
@@ -111,6 +112,8 @@ static GUIDE_MESSAGES: std::sync::LazyLock<
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
 const GUIDE_WINDOW: Duration = Duration::from_secs(1800);
+
+const MEDIA_UPLOAD_CONCURRENCY: usize = 4;
 
 static SUPERSEDE: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
@@ -341,7 +344,7 @@ pub struct Pipeline {
     live: Option<Arc<aurorix_admin::LiveBus>>,
     name_capacity: usize,
     name_refresh: DashMap<String, std::time::Instant>,
-    guild_anchors: DashMap<String, Anchor>,
+    guild_anchors: DashMap<String, (Anchor, std::time::Instant)>,
     anchors: AnchorWiring,
     notice_capacity: usize,
     counters: Counters,
@@ -429,7 +432,7 @@ impl Pipeline {
                 }
             }
             self.guild_anchors
-                .insert(conversation_key(scene, target), anchor);
+                .insert(conversation_key(scene, target), (anchor, std::time::Instant::now()));
             return;
         }
         let (kind, id) = match anchor.msg_id.is_empty() {
@@ -698,6 +701,7 @@ impl Pipeline {
         let senders = self
             .plan(&message.target, message.scene, reply, pieces, keyboard.as_ref())
             .await;
+        let senders = self.prefetch_media(&message.target, senders).await;
         let context = EmitContext {
             target: &message.target,
             scene: message.scene,
@@ -771,11 +775,15 @@ impl Pipeline {
         let keyboard = self.reply_keyboard(scene, "", reply);
         let (pieces, rendered) = self.ready_pieces(scene, reply).await;
         let senders = self.plan(target, scene, reply, pieces, keyboard.as_ref()).await;
+        let senders = self.prefetch_media(target, senders).await;
         let message_id = self
             .guild_anchors
             .get(&conversation_key(scene, target))
-            .map(|entry| entry.value().msg_id.clone())
-            .filter(|id| !id.is_empty());
+            .and_then(|entry| {
+                let (anchor, at) = entry.value();
+                (at.elapsed() < GUILD_ANCHOR_TTL && !anchor.msg_id.is_empty())
+                    .then(|| anchor.msg_id.clone())
+            });
         let context = EmitContext {
             target,
             scene,
@@ -1158,6 +1166,71 @@ impl Pipeline {
         out
     }
 
+    async fn prefetch_media(&self, target: &Target, senders: Vec<Sender>) -> Vec<Sender> {
+        let mut slots: Vec<Option<Sender>> = Vec::with_capacity(senders.len());
+        let mut pending: Vec<(usize, Media)> = Vec::new();
+        for (index, sender) in senders.into_iter().enumerate() {
+            match sender {
+                Sender::Media { kind, media } if kind == MEDIA_IMAGE => {
+                    if matches!(media, Media::Bytes { .. }) {
+                        pending.push((index, media));
+                        slots.push(None);
+                    } else {
+                        slots.push(Some(Sender::Media { kind, media }));
+                    }
+                }
+                other => slots.push(Some(other)),
+            }
+        }
+        if pending.len() < 2 {
+            for (index, media) in pending {
+                slots[index] = Some(Sender::Media {
+                    kind: MEDIA_IMAGE,
+                    media,
+                });
+            }
+            return slots.into_iter().flatten().collect();
+        }
+        let transport = Arc::clone(&self.transport);
+        let target = target.clone();
+        let results: Vec<(usize, Result<aurorix_api::MediaResult, ApiError>)> =
+            futures_util::stream::iter(pending)
+                .map(|(index, media)| {
+                    let transport = Arc::clone(&transport);
+                    let target = target.clone();
+                    async move {
+                        let outcome = match media {
+                            Media::Bytes { data, filename } => {
+                                transport.upload_image(&target, data, filename).await
+                            }
+                            _ => Err(ApiError::Upload(String::from("预上传只处理字节媒体"))),
+                        };
+                        (index, outcome)
+                    }
+                })
+                .buffer_unordered(MEDIA_UPLOAD_CONCURRENCY)
+                .collect()
+                .await;
+        for (index, outcome) in results {
+            match outcome {
+                Ok(uploaded) => {
+                    let outbound =
+                        Outbound::media(String::new(), json!({ "file_info": uploaded.file_info }));
+                    slots[index] = Some(Sender::Prepared {
+                        outbound,
+                        text: Some(String::from("[卡片图片]")),
+                    });
+                }
+                Err(error) => self.log(
+                    Level::Warn,
+                    "并发预上传失败, 跳过该部件",
+                    vec![("error", error.to_string())],
+                ),
+            }
+        }
+        slots.into_iter().flatten().collect()
+    }
+
     async fn emit(
         &self,
         context: &EmitContext<'_>,
@@ -1174,6 +1247,9 @@ impl Pipeline {
                 self.emit_channel_image(context, caption, url, report).await
             }
             Sender::Media { kind, media } => self.emit_media(context, kind, &media, report).await,
+            Sender::Prepared { outbound, text } => {
+                self.send_outbound(context, outbound, text, report).await
+            }
         }
     }
 
@@ -1334,6 +1410,8 @@ impl Pipeline {
         if let Some(text) = text {
             report.outbound_text = Some(text);
         }
+        let outbound =
+            outbound.with_deadline(std::time::Instant::now() + aurorix_api::SEND_DEADLINE);
         let mut reclaimed = 0usize;
         loop {
             let claimed = self.claim_anchor(context.scene, context.target);
@@ -1452,7 +1530,7 @@ impl Pipeline {
             if let Media::Bytes { data, filename } = media {
                 return self
                     .transport
-                    .upload_image(target, data.to_vec(), filename.clone())
+                    .upload_image(target, data.clone(), filename.clone())
                     .await;
             }
         }
@@ -2327,11 +2405,11 @@ impl Pipeline {
         }
     }
 
-    fn log(&self, level: Level, message: &str, fields: Vec<(&str, String)>) {
-        let mut map = BTreeMap::new();
+    fn log(&self, level: Level, message: &str, fields: Vec<(&'static str, String)>) {
+        let mut map = LogFields::new();
         for (key, value) in fields {
             if !value.is_empty() {
-                map.insert(key.to_string(), value);
+                map.insert(Cow::Borrowed(key), value);
             }
         }
         self.logger.log(level, MODULE, message, map);
@@ -2364,6 +2442,10 @@ enum Sender {
     Media {
         kind: i32,
         media: Media,
+    },
+    Prepared {
+        outbound: Outbound,
+        text: Option<String>,
     },
 }
 
@@ -2702,7 +2784,7 @@ fn mime_of(filename: &str) -> &'static str {
 pub fn classify_send_error(error: &ApiError) -> (&'static str, Level) {
     match error {
         ApiError::Platform(business) => match business.kind() {
-            ErrorKind::RateLimit => ("平台限流", Level::Debug),
+            ErrorKind::RateLimit => ("平台限流", Level::Warn),
             ErrorKind::Auth => ("平台鉴权失败", Level::Warn),
             ErrorKind::Permission => ("平台权限不足", Level::Warn),
             ErrorKind::NotFound => ("平台未找到目标", Level::Warn),
@@ -2710,9 +2792,11 @@ pub fn classify_send_error(error: &ApiError) -> (&'static str, Level) {
             ErrorKind::Server => ("平台服务端错误", Level::Error),
             ErrorKind::Param => ("平台参数错误", Level::Warn),
             ErrorKind::PassiveExpired => ("被动回复窗口已过期", Level::Debug),
+            ErrorKind::Duplicate => ("同序号重复投递已被吸收", Level::Debug),
             ErrorKind::Unknown => ("平台未分类错误", Level::Warn),
         },
         ApiError::Transport(_) => ("网络传输失败", Level::Error),
+        ApiError::Timeout(_) => ("发送超时", Level::Warn),
         ApiError::Status { status, .. } => match *status >= 500 {
             true => ("平台 5xx", Level::Error),
             false => ("平台 4xx", Level::Warn),
@@ -2723,7 +2807,7 @@ pub fn classify_send_error(error: &ApiError) -> (&'static str, Level) {
         ApiError::ReplyBudgetExhausted { .. } => ("被动回复预算用尽", Level::Debug),
         ApiError::AuditRejected => ("消息审核未通过", Level::Warn),
         ApiError::AuditTimeout => ("消息审核超时", Level::Warn),
-        ApiError::RateLimited { .. } => ("本地限流拦截", Level::Debug),
+        ApiError::RateLimited { .. } => ("本地限流拦截", Level::Warn),
         ApiError::Upload(_) => ("媒体上传失败", Level::Warn),
         ApiError::Config(_) => ("配置错误", Level::Error),
         ApiError::Token(_) => ("令牌获取失败", Level::Error),
@@ -2760,6 +2844,9 @@ fn enforce_gate_capacity(gate: &DashMap<String, bool>, capacity: usize) {
 }
 
 const ANCHOR_RECLAIM_LIMIT: usize = 3;
+
+const GUILD_ANCHOR_TTL: Duration =
+    Duration::from_secs(aurorix_api::PASSIVE_TTL_CHANNEL_MINUTES as u64 * 60);
 
 fn conversation_key(scene: Scene, target: &Target) -> String {
     format!("{}:{}", scene.as_str(), target.id)

@@ -73,7 +73,7 @@ impl ReplyTransport for FakeTransport {
     fn upload_image<'a>(
         &'a self,
         _target: &'a Target,
-        _data: Vec<u8>,
+        _data: bytes::Bytes,
         filename: String,
     ) -> BoxFuture<'a, Result<MediaResult, ApiError>> {
         Box::pin(async move {

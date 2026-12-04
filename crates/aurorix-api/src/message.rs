@@ -123,6 +123,7 @@ pub struct Outbound {
     pub active_fallback: bool,
     pub initiative: bool,
     pub reference: Option<String>,
+    pub deadline: Option<std::time::Instant>,
 }
 
 impl Outbound {
@@ -151,6 +152,7 @@ impl Outbound {
             active_fallback: true,
             initiative: false,
             reference: None,
+            deadline: None,
         }
     }
 
@@ -197,6 +199,11 @@ impl Outbound {
 
     pub fn as_initiative(mut self) -> Self {
         self.initiative = true;
+        self
+    }
+
+    pub fn with_deadline(mut self, deadline: std::time::Instant) -> Self {
+        self.deadline = Some(deadline);
         self
     }
 }

@@ -38,7 +38,7 @@ pub fn upload_for(file_type: i32, media: &Media) -> Result<MediaUpload, ApiError
                 true => fallback,
                 false => filename.clone(),
             };
-            Ok(MediaUpload::bytes(file_type, data.to_vec(), name))
+            Ok(MediaUpload::bytes(file_type, data.clone(), name))
         }
         Media::Source(text) => {
             let input = decode(MediaSource::Str(text)).map_err(|error| ApiError::Upload(error.to_string()))?;

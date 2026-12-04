@@ -383,7 +383,7 @@ fn ring_query_keyword_hits_message_module_and_field_values() {
         Level::Info,
         "imagegen",
         "普通消息",
-        BTreeMap::from([("url".to_string(), "https://example/x.png".to_string())]),
+        BTreeMap::from([("url".into(), "https://example/x.png".to_string())]),
     );
     logger.warn("storage", "磁盘告警");
     let hits = logger.query(&RingFilter::new().with_keyword("example"));

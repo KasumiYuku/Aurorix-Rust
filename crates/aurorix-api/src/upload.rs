@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use aurorix_core::{Scene, Target};
 use base64::Engine;
+use bytes::Bytes;
 use md5::{Digest, Md5};
 use reqwest::Method;
 use serde::Deserialize;
@@ -10,6 +11,7 @@ use sha1::Sha1;
 
 use crate::api::BotApi;
 use crate::error::ApiError;
+use crate::outbound::{FileKey, Priority};
 use crate::transport::parse_business_error;
 
 pub const DEFAULT_UPLOAD_THRESHOLD: usize = 3 << 20;
@@ -29,7 +31,7 @@ pub const MEDIA_FILE: i32 = 4;
 #[derive(Debug, Clone)]
 pub struct MediaUpload {
     pub file_type: i32,
-    pub data: Vec<u8>,
+    pub data: Bytes,
     pub filename: String,
     pub mime_type: String,
     pub url: Option<String>,
@@ -37,10 +39,10 @@ pub struct MediaUpload {
 }
 
 impl MediaUpload {
-    pub fn image(data: Vec<u8>, filename: impl Into<String>) -> Self {
+    pub fn image(data: impl Into<Bytes>, filename: impl Into<String>) -> Self {
         Self {
             file_type: MEDIA_IMAGE,
-            data,
+            data: data.into(),
             filename: filename.into(),
             mime_type: String::new(),
             url: None,
@@ -51,7 +53,7 @@ impl MediaUpload {
     pub fn from_url(url: impl Into<String>, file_type: i32) -> Self {
         Self {
             file_type,
-            data: Vec::new(),
+            data: Bytes::new(),
             filename: String::new(),
             mime_type: String::new(),
             url: Some(url.into()),
@@ -59,10 +61,10 @@ impl MediaUpload {
         }
     }
 
-    pub fn bytes(file_type: i32, data: Vec<u8>, filename: impl Into<String>) -> Self {
+    pub fn bytes(file_type: i32, data: impl Into<Bytes>, filename: impl Into<String>) -> Self {
         Self {
             file_type,
-            data,
+            data: data.into(),
             filename: filename.into(),
             mime_type: String::new(),
             url: None,
@@ -119,10 +121,14 @@ struct PreparePart {
     presigned_url: String,
 }
 
-pub fn md5_hex(data: &[u8]) -> String {
+pub fn md5_bytes(data: &[u8]) -> [u8; 16] {
     let mut hasher = Md5::new();
     hasher.update(data);
-    hex::encode(hasher.finalize())
+    hasher.finalize().into()
+}
+
+pub fn md5_hex(data: &[u8]) -> String {
+    hex::encode(md5_bytes(data))
 }
 
 pub fn sha1_hex(data: &[u8]) -> String {
@@ -201,19 +207,45 @@ impl BotApi {
             return Err(ApiError::InvalidTarget("会话目标为空"));
         }
         let base = media_base(target)?;
+        if upload.file_type != MEDIA_IMAGE || upload.url.is_some() || upload.data.is_empty() {
+            return self.upload_uncached(&base, upload).await;
+        }
+        let key = FileKey::new(target.scene, &target.id, md5_bytes(&upload.data));
+        if let Some(hit) = self.files().lookup(&key) {
+            return Ok(hit);
+        }
+        let gate = self.files().gate(&key).await;
+        let guard = gate.hold().await;
+        if let Some(hit) = self.files().lookup(&key) {
+            drop(guard);
+            return Ok(hit);
+        }
+        let outcome = self.upload_uncached(&base, upload).await;
+        drop(guard);
+        let media = outcome?;
+        self.files().store(key, media.clone());
+        Ok(media)
+    }
+
+    async fn upload_uncached(
+        &self,
+        base: &str,
+        upload: &MediaUpload,
+    ) -> Result<MediaResult, ApiError> {
+        let _permit = self.gate().acquire(Priority::Passive).await;
         let chunked = upload.url.is_none()
             && !upload.data.is_empty()
             && (upload.force_chunked || upload.data.len() > self.upload_threshold());
         if chunked {
-            return self.chunked_upload(&base, upload).await;
+            return self.chunked_upload(base, upload).await;
         }
-        self.simple_upload(&base, upload).await
+        self.simple_upload(base, upload).await
     }
 
     pub async fn upload_image(
         &self,
         target: &Target,
-        data: Vec<u8>,
+        data: Bytes,
         filename: impl Into<String>,
     ) -> Result<MediaResult, ApiError> {
         let upload = MediaUpload::image(data, filename);
@@ -244,7 +276,7 @@ impl BotApi {
         if data.is_empty() {
             return Err(ApiError::upload("官方图床需要图片字节"));
         }
-        let mut upload = MediaUpload::image(data, filename);
+        let mut upload = MediaUpload::image(Bytes::from(data), filename);
         upload.mime_type = mime_type.to_string();
         upload.force_chunked = true;
         let result = self.upload(target, &upload).await?;
@@ -284,7 +316,7 @@ impl BotApi {
             .do_json_within(
                 Method::POST,
                 &endpoint,
-                &serde_json::to_vec(&serde_json::Value::Object(body))?,
+                Bytes::from(serde_json::to_vec(&serde_json::Value::Object(body))?),
                 upload_budget(upload.data.len()),
             )
             .await?;
@@ -321,7 +353,7 @@ impl BotApi {
             .do_json_within(
                 Method::POST,
                 &prepare_endpoint,
-                &serde_json::to_vec(&prepare_body)?,
+                Bytes::from(serde_json::to_vec(&prepare_body)?),
                 upload_budget(upload.data.len()),
             )
             .await?;
@@ -336,7 +368,7 @@ impl BotApi {
                 continue;
             }
             let end = (start + block_size).min(upload.data.len());
-            let chunk = &upload.data[start..end];
+            let chunk = upload.data.slice(start..end);
             let mut last: Option<ApiError> = None;
             for attempt in 1..=PART_ATTEMPTS {
                 let outcome = self
@@ -345,7 +377,7 @@ impl BotApi {
                         &finish_endpoint,
                         &prepare.upload_id,
                         part.index,
-                        chunk,
+                        chunk.clone(),
                         &upload.mime_type,
                     )
                     .await;
@@ -379,7 +411,7 @@ impl BotApi {
             .do_json_within(
                 Method::POST,
                 &files_endpoint,
-                &serde_json::to_vec(&files_body)?,
+                Bytes::from(serde_json::to_vec(&files_body)?),
                 upload_budget(upload.data.len()),
             )
             .await?;
@@ -401,23 +433,24 @@ impl BotApi {
         finish_endpoint: &str,
         upload_id: &str,
         index: i32,
-        chunk: &[u8],
+        chunk: Bytes,
         mime_type: &str,
     ) -> Result<(), ApiError> {
-        self.put_presigned(presigned_url, chunk, mime_type, part_timeout(chunk.len()))
+        let size = chunk.len();
+        self.put_presigned(presigned_url, chunk.clone(), mime_type, part_timeout(size))
             .await?;
         let body = json!({
             "upload_id": upload_id,
             "part_index": index,
-            "block_size": chunk.len(),
-            "md5": md5_hex(chunk),
+            "block_size": size,
+            "md5": md5_hex(&chunk),
         });
         let raw = self
             .do_json_within(
                 Method::POST,
                 finish_endpoint,
-                &serde_json::to_vec(&body)?,
-                upload_budget(chunk.len()),
+                Bytes::from(serde_json::to_vec(&body)?),
+                upload_budget(size),
             )
             .await?;
         if let Some(err) = parse_business_error(&raw) {

@@ -283,7 +283,7 @@ async fn quote_reference_is_dropped_on_initiative_send() {
 async fn channel_image_bytes_are_posted_as_multipart() {
     let server = MockServer::with_script(Vec::new()).await;
     let api = server.api();
-    let png = b"\x89PNG\r\n\x1a\nraw-bytes".to_vec();
+    let png = bytes::Bytes::from_static(b"\x89PNG\r\n\x1a\nraw-bytes");
     let id = api
         .send_channel_image_bytes(
             &Target::new(Scene::Channel, "c1"),
@@ -291,7 +291,7 @@ async fn channel_image_bytes_are_posted_as_multipart() {
             Some("m-1"),
             "a.png",
             "image/png",
-            &png,
+            png,
         )
         .await
         .expect("字节直传要成功");
@@ -324,7 +324,7 @@ async fn channel_image_bytes_reject_non_guild_scene() {
             None,
             "a.png",
             "image/png",
-            b"png",
+            bytes::Bytes::from_static(b"png"),
         )
         .await
         .expect_err("群聊不支持频道字节发图");

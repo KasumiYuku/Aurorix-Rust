@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use aurorix_gateway::{
     EventSink, GatewayClient, GatewayState, ProtocolEvent, TokenSource, Transport,
     WebSocketTransport,
 };
-use aurorix_log::{Level, Logger, Options};
+use aurorix_log::{Level, LogFields, Logger, Options};
 use aurorix_plugin::{
     AccessConfig as PluginAccessConfig, AccessMode, AccessRule as PluginAccessRule,
     CommandRegistry, Deny as PluginDeny, Maintenance as PluginMaintenance, Outgoing, RoleResolver,
@@ -1066,10 +1067,10 @@ impl Bot {
         });
     }
 
-    fn log_start_step(&self, step: &str, fields: Vec<(&str, String)>) {
-        let mut map = BTreeMap::new();
+    fn log_start_step(&self, step: &str, fields: Vec<(&'static str, String)>) {
+        let mut map = LogFields::new();
         for (key, value) in fields {
-            map.insert(key.to_string(), value);
+            map.insert(Cow::Borrowed(key), value);
         }
         self.runtime.logger.log(Level::Info, MODULE, step, map);
     }
@@ -2070,17 +2071,17 @@ async fn process_event(pipeline: Arc<Pipeline>, logger: Arc<Logger>, event: Arc<
         "事件处理完成",
         BTreeMap::from([
             (
-                String::from("outcome"),
+                "outcome".into(),
                 report.outcome.label().to_string(),
             ),
             (
-                String::from("stage"),
+                "stage".into(),
                 report
                     .stage
                     .map(|stage| stage.label().to_string())
                     .unwrap_or_default(),
             ),
-            (String::from("sent"), report.sent.to_string()),
+            ("sent".into(), report.sent.to_string()),
         ]),
     );
 }

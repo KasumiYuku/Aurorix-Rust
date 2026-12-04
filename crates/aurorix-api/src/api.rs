@@ -5,15 +5,22 @@ use std::time::Duration;
 use arc_swap::ArcSwap;
 use aurorix_core::{Scene, Target};
 use aurorix_protocol::{MessageKind, SendRequest, DEFAULT_RETRY_WHEN};
+use bytes::Bytes;
+use reqwest::Method;
 
 use crate::audit::AuditRegistry;
 use crate::error::ApiError;
 use crate::image_box::{clamp_markdown, ImageBox};
 use crate::message::{DeliveryStep, Outbound, ResolvedAnchor, SendOutcome, MAX_PASSIVE_SEQ};
-use crate::ratelimit::{RateLimiter, PUSH_KEY};
+use crate::outbound::{
+    upload_timeout, Backoff, Deadline, FileInfoCache, OutboundGate, Priority, MESSAGE_TIMEOUT,
+    SEND_DEADLINE, SEND_MAX_ATTEMPTS,
+};
+use crate::ratelimit::{RateLimiter, CHANNEL_RATE_LIMIT, CHANNEL_RATE_WINDOW, PUSH_KEY};
 use crate::recall::RECALL_GRACE;
 use crate::text::{guild_text, split_images};
 use crate::token::{TokenManager, DEFAULT_TOKEN_URL};
+use crate::transport::classify_response;
 use crate::upload::DEFAULT_UPLOAD_THRESHOLD;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.bot.qq.com";
@@ -55,13 +62,21 @@ pub struct BotApi {
     upload_threshold: AtomicUsize,
     audit: AuditRegistry,
     limiter: RateLimiter,
+    gate: OutboundGate,
+    files: FileInfoCache,
     recall_grace_ms: AtomicU64,
     image_box: ArcSwap<ImageBox>,
 }
 
 impl BotApi {
     pub fn new(config: BotConfig) -> Self {
-        let http = reqwest::Client::new();
+        let http = reqwest::Client::builder()
+            .connect_timeout(crate::outbound::CONNECT_TIMEOUT)
+            .tcp_keepalive(crate::outbound::TCP_KEEPALIVE)
+            .pool_idle_timeout(crate::outbound::POOL_IDLE_TIMEOUT)
+            .pool_max_idle_per_host(crate::outbound::POOL_MAX_IDLE_PER_HOST)
+            .build()
+            .unwrap_or_default();
         let tokens = TokenManager::new(
             config.app_id.clone(),
             config.app_secret.clone(),
@@ -76,9 +91,23 @@ impl BotApi {
             upload_threshold: AtomicUsize::new(DEFAULT_UPLOAD_THRESHOLD),
             audit: AuditRegistry::new(),
             limiter: RateLimiter::new(),
+            gate: OutboundGate::default(),
+            files: FileInfoCache::default(),
             recall_grace_ms: AtomicU64::new(RECALL_GRACE.as_millis() as u64),
             image_box: ArcSwap::from_pointee(ImageBox::default()),
         }
+    }
+
+    pub fn gate(&self) -> &OutboundGate {
+        &self.gate
+    }
+
+    pub fn files(&self) -> &FileInfoCache {
+        &self.files
+    }
+
+    pub async fn auth_header(&self) -> Result<reqwest::header::HeaderValue, ApiError> {
+        self.tokens.header().await
     }
 
     pub fn config(&self) -> &BotConfig {
@@ -167,18 +196,32 @@ impl BotApi {
         if target.empty() {
             return Err(ApiError::InvalidTarget("会话目标为空"));
         }
+        let deadline = match message.deadline {
+            Some(at) => Deadline::at(at),
+            None => Deadline::after(SEND_DEADLINE),
+        };
+        let priority = match message.initiative {
+            true => Priority::Push,
+            false => Priority::Passive,
+        };
+        if priority == Priority::Push {
+            self.check_push_rate()?;
+        }
         let steps = delivery_steps(target, message);
         let first = &steps[0];
-        match self.send_once(message, first).await {
+        match self.send_once(message, first, deadline, priority).await {
             Ok(outcome) => Ok(outcome),
             Err(err) => {
                 if !passive_gone(&err) || !message.active_fallback {
                     return Err(err);
                 }
-                let first = err.to_string();
+                let first_text = err.to_string();
                 let mut last = err;
                 for step in steps.iter().skip(1) {
-                    match self.send_once(message, step).await {
+                    if deadline.expired() {
+                        break;
+                    }
+                    match self.send_once(message, step, deadline, priority).await {
                         Ok(mut outcome) => {
                             outcome.fallback = true;
                             return Ok(outcome);
@@ -187,7 +230,7 @@ impl BotApi {
                     }
                 }
                 Err(ApiError::Fallback {
-                    first,
+                    first: first_text,
                     last: Box::new(last),
                 })
             }
@@ -198,6 +241,8 @@ impl BotApi {
         &self,
         message: &Outbound,
         step: &DeliveryStep,
+        deadline: Deadline,
+        priority: Priority,
     ) -> Result<SendOutcome, ApiError> {
         let guild = step.target.scene.guild();
         if guild && message.kind == MessageKind::Media {
@@ -206,17 +251,35 @@ impl BotApi {
                 what: "语音/视频/文件消息",
             });
         }
-        let anchor = resolve_anchor(message, step)?;
-        let image_box = self.image_box.load();
-        let request = build_request(message, step, &anchor, &image_box)?;
-        let path = SendRequest::path_for_scene(step.target.scene, &step.target.id);
-        let body = serde_json::to_vec(&request)?;
-        let result = self.send_with_retry(&self.endpoint(&path), &body).await?;
+        let image_box = self.image_box.load_full();
+        let channel_key = guild.then(|| format!("channel:{}", step.target.id));
+        let (result, audit) = self
+            .dispatch(
+                || {
+                    let anchor = resolve_anchor(message, step)?;
+                    let request = build_request(message, step, &anchor, &image_box)?;
+                    let path = SendRequest::path_for_scene(step.target.scene, &step.target.id);
+                    let body = Bytes::from(serde_json::to_vec(&request)?);
+                    Ok((self.endpoint(&path), body))
+                },
+                deadline,
+                priority,
+                channel_key.as_deref(),
+            )
+            .await?;
+        if let Some(audit_id) = &audit {
+            self.await_audit(audit_id).await?;
+        }
         if guild {
             let (images, _) = split_images(&message.content);
             for url in images {
-                self.send_channel_image(&step.target, &url, &anchor, step.active)
-                    .await?;
+                self.send_channel_image(
+                    &step.target,
+                    &url,
+                    message.anchor.msg_id.as_str(),
+                    step.active,
+                )
+                .await?;
             }
         }
         Ok(SendOutcome {
@@ -228,6 +291,66 @@ impl BotApi {
         })
     }
 
+    async fn dispatch<F>(
+        &self,
+        build: F,
+        deadline: Deadline,
+        priority: Priority,
+        channel_key: Option<&str>,
+    ) -> Result<(crate::message::SendResult, Option<String>), ApiError>
+    where
+        F: Fn() -> Result<(String, Bytes), ApiError>,
+    {
+        let backoff = Backoff::default();
+        let mut prepared: Option<(String, Bytes)> = None;
+        let mut attempt = 0u32;
+        loop {
+            if deadline.expired() {
+                return Err(ApiError::Timeout(String::from("发送已超过总截止时间")));
+            }
+            if prepared.is_none() {
+                prepared = Some(build()?);
+            }
+            let (url, body) = prepared.as_ref().expect("发送体已就绪");
+            let timeout = deadline.cap(MESSAGE_TIMEOUT);
+            let outcome = {
+                let _permit = self.gate.acquire(priority).await;
+                if let Some(key) = channel_key {
+                    self.limiter
+                        .check_dynamic(key, CHANNEL_RATE_LIMIT, CHANNEL_RATE_WINDOW)?;
+                }
+                self.do_bytes(Method::POST, url, Some(body.clone()), timeout)
+                    .await
+                    .and_then(|raw| classify_response(&raw))
+            };
+            match outcome {
+                Ok(ok) => return Ok(ok),
+                Err(err) => {
+                    if err.is_duplicate() {
+                        if attempt == 0 {
+                            prepared = None;
+                            attempt += 1;
+                            if attempt >= SEND_MAX_ATTEMPTS {
+                                return Err(err);
+                            }
+                            continue;
+                        }
+                        return Ok((crate::message::SendResult::default(), None));
+                    }
+                    if attempt + 1 >= SEND_MAX_ATTEMPTS || !self.retry_allowed(&err, attempt) {
+                        return Err(err);
+                    }
+                    let wait = backoff.delay(attempt);
+                    if wait >= deadline.remaining() {
+                        return Err(err);
+                    }
+                    tokio::time::sleep(wait).await;
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
     pub async fn send_channel_image_bytes(
         &self,
         target: &Target,
@@ -235,7 +358,7 @@ impl BotApi {
         msg_id: Option<&str>,
         filename: &str,
         mime_type: &str,
-        data: &[u8],
+        data: Bytes,
     ) -> Result<Option<String>, ApiError> {
         if !target.scene.guild() {
             return Err(ApiError::Unsupported {
@@ -253,8 +376,14 @@ impl BotApi {
         }
         let path = SendRequest::path_for_scene(target.scene, &target.id);
         let url = self.endpoint(&path);
+        let timeout = upload_timeout(data.len());
         let raw = self
-            .post_multipart(&url, &fields, ("file_image", filename, mime_type, data))
+            .post_multipart(
+                &url,
+                &fields,
+                ("file_image", filename, mime_type, data),
+                timeout,
+            )
             .await?;
         let result: crate::message::SendResult = serde_json::from_slice(&raw)?;
         Ok(result.message_id())
@@ -276,36 +405,31 @@ impl BotApi {
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return Err(ApiError::Config(String::from("频道图片 URL 非法")));
         }
-        let mut body = serde_json::Map::new();
-        body.insert(String::from("content"), serde_json::json!(content));
-        if let Some(msg_id) = msg_id {
-            body.insert(String::from("msg_id"), serde_json::json!(msg_id));
-        }
-        body.insert(String::from("image"), serde_json::json!(url));
-        let path = SendRequest::path_for_scene(target.scene, &target.id);
-        let raw = serde_json::to_vec(&serde_json::Value::Object(body))?;
-        let result = self.send_with_retry(&self.endpoint(&path), &raw).await?;
+        let key = format!("channel:{}", target.id);
+        let (result, _) = self
+            .dispatch(
+                || Ok((self.channel_image_target(target), channel_image_body(content, msg_id, url)?)),
+                Deadline::after(SEND_DEADLINE),
+                Priority::Passive,
+                Some(key.as_str()),
+            )
+            .await?;
         Ok(result.message_id())
+    }
+
+    fn channel_image_target(&self, target: &Target) -> String {
+        self.endpoint(&SendRequest::path_for_scene(target.scene, &target.id))
     }
 
     async fn send_channel_image(
         &self,
         target: &Target,
         url: &str,
-        anchor: &ResolvedAnchor,
+        msg_id: &str,
         active: bool,
     ) -> Result<Option<String>, ApiError> {
-        let mut body = serde_json::Map::new();
-        body.insert(String::from("image"), serde_json::json!(url));
-        if !active {
-            if let Some(msg_id) = &anchor.msg_id {
-                body.insert(String::from("msg_id"), serde_json::json!(msg_id));
-            }
-        }
-        let path = SendRequest::path_for_scene(target.scene, &target.id);
-        let raw = serde_json::to_vec(&serde_json::Value::Object(body))?;
-        let result = self.send_with_retry(&self.endpoint(&path), &raw).await?;
-        Ok(result.message_id())
+        let anchor = (!active).then_some(msg_id).filter(|id| !id.is_empty());
+        self.send_channel_image_url(target, "", anchor, url).await
     }
 
     pub async fn group_info(&self, group_id: &str) -> Result<GroupInfo, ApiError> {
@@ -314,7 +438,12 @@ impl BotApi {
         }
         let path = format!("/v2/groups/{group_id}/info");
         let raw = self
-            .do_bytes(reqwest::Method::GET, &self.endpoint(&path), None)
+            .do_bytes(
+                reqwest::Method::GET,
+                &self.endpoint(&path),
+                None,
+                MESSAGE_TIMEOUT,
+            )
             .await?;
         if raw.is_empty() {
             return Err(ApiError::Config(String::from("群资料返回为空")));
@@ -323,7 +452,12 @@ impl BotApi {
     }
     pub async fn gateway_bot(&self) -> Result<GatewayBotInfo, ApiError> {
         let raw = self
-            .do_bytes(reqwest::Method::GET, &self.endpoint("/gateway/bot"), None)
+            .do_bytes(
+                reqwest::Method::GET,
+                &self.endpoint("/gateway/bot"),
+                None,
+                MESSAGE_TIMEOUT,
+            )
             .await?;
         if raw.is_empty() {
             return Err(ApiError::Config(String::from("网关信息返回为空")));
@@ -459,6 +593,20 @@ fn optional(value: &str) -> Option<String> {
     } else {
         Some(value.to_string())
     }
+}
+
+fn channel_image_body(content: &str, msg_id: Option<&str>, url: &str) -> Result<Bytes, ApiError> {
+    let mut body = serde_json::Map::new();
+    if !content.is_empty() {
+        body.insert(String::from("content"), serde_json::json!(content));
+    }
+    if let Some(msg_id) = msg_id {
+        body.insert(String::from("msg_id"), serde_json::json!(msg_id));
+    }
+    body.insert(String::from("image"), serde_json::json!(url));
+    Ok(Bytes::from(serde_json::to_vec(&serde_json::Value::Object(
+        body,
+    ))?))
 }
 
 fn build_request(

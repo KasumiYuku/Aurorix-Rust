@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use bytes::Bytes;
 use reqwest::Method;
 use serde::Deserialize;
 
@@ -9,13 +10,10 @@ use crate::error::{is_retryable, ApiError, BusinessError};
 use crate::message::SendResult;
 
 pub const EVENT_ID_RETRY_CODE: i32 = 40034025;
-pub const EVENT_ID_RETRY_DELAY: Duration = Duration::from_millis(200);
 pub const EVENT_ID_RETRY_LIMIT: u32 = 3;
-pub const RETRY_LIMIT: u32 = 2;
-pub const RETRY_BASE_DELAY: Duration = Duration::from_millis(300);
+pub const DUPLICATE_CODE: i32 = 40054005;
 
 const AUTH_HEADER: &str = "Authorization";
-const TOKEN_PREFIX: &str = "QQBot ";
 
 #[derive(Debug, Deserialize)]
 struct Envelope {
@@ -68,29 +66,42 @@ impl BotApi {
         &self,
         method: Method,
         url: &str,
-        body: Option<&[u8]>,
-    ) -> Result<Vec<u8>, ApiError> {
-        let mut attempt = 0u32;
+        body: Option<Bytes>,
+        timeout: Duration,
+    ) -> Result<Bytes, ApiError> {
+        match tokio::time::timeout(timeout, self.attempt(method, url, body)).await {
+            Ok(result) => result,
+            Err(_) => Err(ApiError::Timeout(format!("请求超时 {timeout:?}"))),
+        }
+    }
+
+    async fn attempt(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<Bytes>,
+    ) -> Result<Bytes, ApiError> {
+        let mut refreshed = false;
         loop {
-            let token = self.access_token().await?;
+            let auth = self.auth_header().await?;
             let mut request = self
                 .http()
                 .request(method.clone(), url)
-                .header(AUTH_HEADER, format!("{TOKEN_PREFIX}{token}"))
+                .header(AUTH_HEADER, auth)
                 .header("Content-Type", "application/json");
-            if let Some(raw) = body {
-                request = request.body(raw.to_vec());
+            if let Some(raw) = &body {
+                request = request.body(raw.clone());
             }
             let response = request.send().await?;
             let status = response.status();
-            let raw = response.bytes().await?.to_vec();
+            let raw = response.bytes().await?;
             if status.is_success() {
                 return Ok(raw);
             }
             let code = status.as_u16();
-            if attempt == 0 && code == 401 {
+            if !refreshed && code == 401 {
+                refreshed = true;
                 self.invalidate_token();
-                attempt += 1;
                 continue;
             }
             return Err(status_error(code, &raw));
@@ -101,36 +112,42 @@ impl BotApi {
         &self,
         url: &str,
         fields: &[(String, String)],
-        file: (&str, &str, &str, &[u8]),
-    ) -> Result<Vec<u8>, ApiError> {
-        let mut attempt = 0u32;
+        file: (&str, &str, &str, Bytes),
+        timeout: Duration,
+    ) -> Result<Bytes, ApiError> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut refreshed = false;
         loop {
-            let token = self.access_token().await?;
-            let (field, filename, mime_type, data) = file;
+            let auth = self.auth_header().await?;
+            let (field, filename, mime_type, data) = file.clone();
             let mut form = reqwest::multipart::Form::new();
             for (name, value) in fields {
                 form = form.text(name.clone(), value.clone());
             }
-            let part = reqwest::multipart::Part::bytes(data.to_vec())
+            let part = reqwest::multipart::Part::stream(data)
                 .file_name(filename.to_string())
                 .mime_str(mime_type)?;
             form = form.part(field.to_string(), part);
-            let response = self
+            let exchange = self
                 .http()
                 .post(url)
-                .header(AUTH_HEADER, format!("{TOKEN_PREFIX}{token}"))
+                .header(AUTH_HEADER, auth)
                 .multipart(form)
-                .send()
-                .await?;
+                .send();
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let response = match tokio::time::timeout(left, exchange).await {
+                Ok(result) => result?,
+                Err(_) => return Err(ApiError::Timeout(format!("分片上传超时 {timeout:?}"))),
+            };
             let status = response.status();
-            let raw = response.bytes().await?.to_vec();
+            let raw = response.bytes().await?;
             if status.is_success() {
                 return Ok(raw);
             }
             let code = status.as_u16();
-            if attempt == 0 && code == 401 {
+            if !refreshed && code == 401 {
+                refreshed = true;
                 self.invalidate_token();
-                attempt += 1;
                 continue;
             }
             return Err(status_error(code, &raw));
@@ -141,107 +158,75 @@ impl BotApi {
         &self,
         method: Method,
         url: &str,
-        body: &[u8],
+        body: Bytes,
         timeout: Duration,
-    ) -> Result<Vec<u8>, ApiError> {
-        match tokio::time::timeout(timeout, self.do_bytes(method, url, Some(body))).await {
-            Ok(result) => result,
-            Err(_) => Err(ApiError::Upload(format!("请求超时 {timeout:?}"))),
-        }
+    ) -> Result<Bytes, ApiError> {
+        self.do_bytes(method, url, Some(body), timeout).await
     }
 
     pub async fn put_presigned(
         &self,
         url: &str,
-        chunk: &[u8],
+        chunk: Bytes,
         mime_type: &str,
         timeout: Duration,
     ) -> Result<(), ApiError> {
-        let mut request = self.http().put(url).body(chunk.to_vec());
+        let mut request = self.http().put(url).body(chunk);
         if !mime_type.is_empty() {
             request = request.header("Content-Type", mime_type);
         }
-        let outcome = tokio::time::timeout(timeout, request.send()).await;
-        let response = match outcome {
+        let response = match tokio::time::timeout(timeout, request.send()).await {
             Ok(Ok(response)) => response,
             Ok(Err(err)) => return Err(ApiError::Transport(err)),
-            Err(_) => return Err(ApiError::Upload(format!("分片上传超时 {timeout:?}"))),
+            Err(_) => return Err(ApiError::Timeout(format!("分片上传超时 {timeout:?}"))),
         };
         let status = response.status();
-        let raw = response.bytes().await?.to_vec();
+        let raw = response.bytes().await?;
         if status.is_success() {
             return Ok(());
         }
         Err(status_error(status.as_u16(), &raw))
     }
 
-    pub(crate) async fn send_with_retry(
-        &self,
-        endpoint: &str,
-        body: &[u8],
-    ) -> Result<SendResult, ApiError> {
-        let mut attempt = 0u32;
-        loop {
-            let outcome = self.do_bytes(Method::POST, endpoint, Some(body)).await;
-            let raw = match outcome {
-                Ok(raw) => raw,
-                Err(err) => {
-                    let retry_when = self.retry_when();
-                    if let Some(next) = retry_after_error(&err, attempt, retry_when.as_slice()) {
-                        tokio::time::sleep(next).await;
-                        attempt += 1;
-                        continue;
-                    }
-                    return Err(err);
-                }
-            };
-            if raw.is_empty() {
-                return Ok(SendResult::default());
-            }
-            let parsed: SendResult = serde_json::from_slice(&raw).unwrap_or_default();
-            if !parsed.id.is_empty() {
-                return Ok(parsed);
-            }
-            let envelope: Option<AuditEnvelope> = serde_json::from_slice(&raw).ok();
-            let Some(envelope) = envelope else {
-                return Ok(parsed);
-            };
-            if envelope.code == 0 {
-                return Ok(parsed);
-            }
-            if envelope.code == AUDIT_PENDING_CODE {
-                if let Some(info) = envelope.data.message_audit {
-                    self.await_audit(&info.audit_id).await?;
-                    return Ok(parsed);
-                }
-            }
-            let err = ApiError::Platform(BusinessError::new(envelope.code, envelope.message));
-            let retry_when = self.retry_when();
-            if err.is_retryable(retry_when.as_slice()) && attempt < RETRY_LIMIT {
-                tokio::time::sleep(RETRY_BASE_DELAY * (attempt + 1)).await;
-                attempt += 1;
-                continue;
-            }
-            return Err(err);
+    pub fn retry_allowed(&self, err: &ApiError, attempt: u32) -> bool {
+        if err.is_duplicate() {
+            return false;
         }
+        if err.code() == Some(EVENT_ID_RETRY_CODE) {
+            return attempt < EVENT_ID_RETRY_LIMIT;
+        }
+        if let Some(code) = err.code() {
+            return is_retryable(code, self.retry_when().as_slice());
+        }
+        err.is_transient()
     }
 }
 
-fn retry_after_error(err: &ApiError, attempt: u32, retry_when: &[i32]) -> Option<Duration> {
-    let code = err.code()?;
-    if code == EVENT_ID_RETRY_CODE {
-        if attempt < EVENT_ID_RETRY_LIMIT {
-            return Some(EVENT_ID_RETRY_DELAY);
-        }
+pub(crate) fn parse_send_result(raw: &Bytes) -> Option<SendResult> {
+    if raw.is_empty() {
+        return Some(SendResult::default());
+    }
+    serde_json::from_slice(raw).ok()
+}
+
+pub(crate) fn audit_request(raw: &Bytes) -> Option<(String, String)> {
+    let envelope: AuditEnvelope = serde_json::from_slice(raw).ok()?;
+    if envelope.code != AUDIT_PENDING_CODE {
         return None;
     }
-    if !is_retryable(code, retry_when) {
-        return None;
+    let info = envelope.data.message_audit?;
+    Some((envelope.message, info.audit_id))
+}
+
+pub(crate) fn classify_response(raw: &Bytes) -> Result<(SendResult, Option<String>), ApiError> {
+    let parsed = parse_send_result(raw).unwrap_or_default();
+    if let Some((_message, audit_id)) = audit_request(raw) {
+        return Ok((parsed, Some(audit_id)));
     }
-    if attempt < RETRY_LIMIT {
-        return Some(RETRY_BASE_DELAY * (attempt + 1));
+    match parse_business_error(raw) {
+        Some(error) => Err(ApiError::Platform(error)),
+        None => Ok((parsed, None)),
     }
-    None
 }
 
 #[cfg(test)]
@@ -273,39 +258,44 @@ mod tests {
     }
 
     #[test]
-    fn event_id_code_retries_three_times() {
-        let err = ApiError::Platform(BusinessError::new(EVENT_ID_RETRY_CODE, "尚未落库"));
-        assert_eq!(retry_after_error(&err, 0, &[]), Some(EVENT_ID_RETRY_DELAY));
-        assert_eq!(retry_after_error(&err, 1, &[]), Some(EVENT_ID_RETRY_DELAY));
-        assert_eq!(retry_after_error(&err, 2, &[]), Some(EVENT_ID_RETRY_DELAY));
-        assert_eq!(retry_after_error(&err, 3, &[]), None, "第 3 次重试后放弃");
+    fn duplicate_code_is_its_own_kind() {
+        let dup = ApiError::Platform(BusinessError::new(DUPLICATE_CODE, "重复"));
+        assert!(dup.is_duplicate(), "40054005 必须单独归类");
+        assert!(!dup.is_passive_expired(), "去重码不是被动过期");
+        assert!(super::super::api::passive_gone(&dup) == false, "去重码不触发换锚");
     }
 
     #[test]
-    fn other_codes_use_short_backoff() {
-        let err = ApiError::Platform(BusinessError::new(50055001, "稍后重试"));
-        assert_eq!(retry_after_error(&err, 0, &[]), Some(RETRY_BASE_DELAY));
-        assert_eq!(retry_after_error(&err, 1, &[]), Some(RETRY_BASE_DELAY * 2));
-        assert_eq!(retry_after_error(&err, 2, &[]), None);
-        assert_eq!(
-            retry_after_error(&ApiError::InvalidTarget("x"), 0, &[]),
-            None
-        );
+    fn transport_and_server_errors_are_transient() {
+        let status = ApiError::Status {
+            status: 503,
+            body: String::new(),
+        };
+        assert!(status.is_transient(), "裸 5xx 必须可重试");
+        let timeout = ApiError::Timeout("x".to_string());
+        assert!(timeout.is_transient());
+        let bad = ApiError::Status {
+            status: 400,
+            body: String::new(),
+        };
+        assert!(!bad.is_transient(), "4xx 不该重试");
+        let rejected = ApiError::Platform(BusinessError::new(40034006, "内容违规"));
+        assert!(!rejected.is_transient(), "内容违规绝不能重试");
     }
 
     #[test]
-    fn passive_expiry_is_never_retried() {
-        let err = ApiError::Platform(BusinessError::new(40034031, "消息已过期"));
-        assert_eq!(
-            retry_after_error(&err, 0, &[40034031]),
-            None,
-            "被动过期只降级不重试"
+    fn send_result_and_audit_envelope_share_one_parse() {
+        let ok = Bytes::from_static(br#"{"id":"m1","timestamp":"1"}"#);
+        let parsed = parse_send_result(&ok).expect("解析");
+        assert_eq!(parsed.id, "m1");
+        assert!(audit_request(&ok).is_none(), "正常回执没有审核信息");
+        let audit = Bytes::from(
+            r#"{"code":304023,"message":"审核中","data":{"message_audit":{"audit_id":"a1"}}}"#
+                .as_bytes(),
         );
-        let unlisted = ApiError::Platform(BusinessError::new(424242, "未知"));
-        assert_eq!(retry_after_error(&unlisted, 0, &[]), None);
-        assert_eq!(
-            retry_after_error(&unlisted, 0, &[424242]),
-            Some(RETRY_BASE_DELAY)
-        );
+        let (message, id) = audit_request(&audit).expect("审核回执");
+        assert_eq!(message, "审核中");
+        assert_eq!(id, "a1");
+        assert!(parse_send_result(&Bytes::new()).is_some(), "空回执也当成功");
     }
 }

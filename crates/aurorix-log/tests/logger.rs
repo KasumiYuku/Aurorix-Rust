@@ -288,7 +288,7 @@ fn empty_module_and_fields_are_recorded() {
         Level::Info,
         "  ",
         "带字段",
-        BTreeMap::from([("openid".to_string(), "u1".to_string())]),
+        BTreeMap::from([("openid".into(), "u1".to_string())]),
     );
     let records = logger.recent(1);
     assert_eq!(records[0].module, "system", "空模块名需回落到 system");

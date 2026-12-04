@@ -142,7 +142,7 @@ impl ReplyTransport for FakeTransport {
     fn upload_image<'a>(
         &'a self,
         _target: &'a Target,
-        data: Vec<u8>,
+        data: bytes::Bytes,
         filename: String,
     ) -> BoxFuture<'a, Result<aurorix_api::MediaResult, ApiError>> {
         Box::pin(async move {

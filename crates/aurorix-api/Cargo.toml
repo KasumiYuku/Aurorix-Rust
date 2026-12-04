@@ -11,6 +11,7 @@ aurorix-core.workspace = true
 aurorix-protocol.workspace = true
 arc-swap.workspace = true
 base64.workspace = true
+bytes.workspace = true
 dashmap.workspace = true
 hex.workspace = true
 md-5.workspace = true

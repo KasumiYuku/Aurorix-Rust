@@ -25,7 +25,9 @@ pub use logger::{
     current_trace, global, init, module, query, recent, set_level, set_level_text, stats,
     subscribe, summary, with_trace, Logger, ModuleHandle, Options, SUBSCRIBER_CAPACITY,
 };
-pub use record::{truncate_message, LogRecord, DURATION_BYTES, MAX_MESSAGE_BYTES, TRUNCATION_MARK};
+pub use record::{
+    truncate_message, LogFields, LogRecord, DURATION_BYTES, MAX_MESSAGE_BYTES, TRUNCATION_MARK,
+};
 pub use ring::{
     PushOutcome, Ring, RingFilter, RingStats, RingSummary, DEFAULT_QUERY_LIMIT, DEFAULT_RING_BYTES,
     DEFAULT_RING_CAPACITY,

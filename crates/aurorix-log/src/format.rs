@@ -351,9 +351,9 @@ mod tests {
             "gateway",
             "done",
             BTreeMap::from([
-                ("zeta".to_string(), "1".to_string()),
-                ("alpha".to_string(), "2".to_string()),
-                ("mid".to_string(), "3".to_string()),
+                ("zeta".into(), "1".to_string()),
+                ("alpha".into(), "2".to_string()),
+                ("mid".into(), "3".to_string()),
             ]),
         );
         let rendered = record.render(&plain());
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn newlines_are_escaped_in_a_single_line() {
         let mut record = record(Level::Info, "gateway", "line1\nline2");
-        record.fields.insert("k".to_string(), "a\nb".to_string());
+        record.fields.insert("k".into(), "a\nb".to_string());
         let line = record.render(&plain());
         assert!(!line.contains('\n'), "渲染结果必须单行");
         assert!(line.ends_with("line1\\nline2 k=a\\nb"), "{line}");

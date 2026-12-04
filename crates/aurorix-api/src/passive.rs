@@ -9,6 +9,8 @@ pub const PASSIVE_TTL_GROUP_MINUTES: i64 = 59;
 
 pub const PASSIVE_TTL_C2C_MINUTES: i64 = 59;
 
+pub const PASSIVE_TTL_CHANNEL_MINUTES: i64 = 5;
+
 pub const SECONDS_PER_MINUTE: i64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

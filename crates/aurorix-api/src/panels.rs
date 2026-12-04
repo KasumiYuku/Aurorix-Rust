@@ -1,8 +1,10 @@
 use aurorix_core::Scene;
+use bytes::Bytes;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
+use crate::outbound::MESSAGE_TIMEOUT;
 
 pub const PANEL_NAME_MAX_WIDTH: usize = 14;
 pub const PANEL_DESC_MAX_WIDTH: usize = 30;
@@ -169,7 +171,7 @@ impl crate::BotApi {
                 path.push_str(&cursor);
             }
             let raw = self
-                .do_bytes(reqwest::Method::GET, &self.endpoint(&path), None)
+                .do_bytes(reqwest::Method::GET, &self.endpoint(&path), None, MESSAGE_TIMEOUT)
                 .await?;
             let page: PanelPage = decode(&raw, "指令面板列表返回为空")?;
             records.extend(page.records);
@@ -198,6 +200,7 @@ impl crate::BotApi {
                 reqwest::Method::GET,
                 &self.endpoint(&panel_path(panel_id)),
                 None,
+                MESSAGE_TIMEOUT,
             )
             .await?;
         decode(&raw, "指令面板详情返回为空")
@@ -217,7 +220,8 @@ impl crate::BotApi {
             .do_bytes(
                 reqwest::Method::POST,
                 &self.endpoint("/v2/panels"),
-                Some(&serde_json::to_vec(&body)?),
+                Some(Bytes::from(serde_json::to_vec(&body)?)),
+                MESSAGE_TIMEOUT,
             )
             .await?;
         let value: serde_json::Value = decode(&raw, "指令面板创建返回为空")?;
@@ -245,7 +249,8 @@ impl crate::BotApi {
             .do_bytes(
                 reqwest::Method::PUT,
                 &self.endpoint(&panel_path(panel_id)),
-                Some(&serde_json::to_vec(&body)?),
+                Some(Bytes::from(serde_json::to_vec(&body)?)),
+                MESSAGE_TIMEOUT,
             )
             .await?;
         let value: serde_json::Value = decode(&raw, "指令面板更新返回为空")?;
@@ -264,6 +269,7 @@ impl crate::BotApi {
             reqwest::Method::DELETE,
             &self.endpoint(&panel_path(panel_id)),
             None,
+            MESSAGE_TIMEOUT,
         )
         .await
         .map(|_| ())

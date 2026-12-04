@@ -14,10 +14,11 @@ pub enum ErrorKind {
     Server,
     Param,
     PassiveExpired,
+    Duplicate,
 }
 
 impl ErrorKind {
-    pub const ALL: [ErrorKind; 9] = [
+    pub const ALL: [ErrorKind; 10] = [
         ErrorKind::Unknown,
         ErrorKind::RateLimit,
         ErrorKind::Auth,
@@ -27,6 +28,7 @@ impl ErrorKind {
         ErrorKind::Server,
         ErrorKind::Param,
         ErrorKind::PassiveExpired,
+        ErrorKind::Duplicate,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -40,6 +42,7 @@ impl ErrorKind {
             ErrorKind::Server => "可重试服务器类",
             ErrorKind::Param => "参数类",
             ErrorKind::PassiveExpired => "被动过期",
+            ErrorKind::Duplicate => "重复投递",
         }
     }
 
@@ -53,6 +56,10 @@ impl ErrorKind {
 
     pub const fn passive_expired(self) -> bool {
         matches!(self, ErrorKind::PassiveExpired)
+    }
+
+    pub const fn duplicate(self) -> bool {
+        matches!(self, ErrorKind::Duplicate)
     }
 }
 
@@ -130,9 +137,8 @@ pub fn classify(code: i32) -> ErrorKind {
         22006 | 304061 | 304080 | 305007 | 340069 | 40034006 | 40034008 | 40034009 | 40034010
         | 40034011 | 40034025 | 40034028 | 40034029 | 40034106 | 40034108 | 40034109 | 40034124
         | 40054007 | 40054010 | 40064004 => ErrorKind::Param,
-        304103 | 40034005 | 40034026 | 40034027 | 40034031 | 40034128 | 40054005 => {
-            ErrorKind::PassiveExpired
-        }
+        304103 | 40034005 | 40034026 | 40034027 | 40034031 | 40034128 => ErrorKind::PassiveExpired,
+        40054005 => ErrorKind::Duplicate,
         _ => ErrorKind::Unknown,
     }
 }
@@ -143,6 +149,10 @@ pub fn is_retryable(code: i32, extra: &[i32]) -> bool {
         ErrorKind::Unknown => extra.contains(&code),
         _ => false,
     }
+}
+
+pub fn is_transient_status(status: u16) -> bool {
+    status == 408 || status == 425 || status == 429 || status >= 500
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,6 +230,8 @@ pub enum ApiError {
     Fallback { first: String, last: Box<ApiError> },
     #[error("键盘序列化失败: {0}")]
     Keyboard(String),
+    #[error("{0}")]
+    Timeout(String),
 }
 
 impl ApiError {
@@ -251,6 +263,24 @@ impl ApiError {
         match self {
             ApiError::Platform(err) => err.is_retryable(extra),
             ApiError::Fallback { last, .. } => last.is_retryable(extra),
+            _ => false,
+        }
+    }
+
+    pub fn is_duplicate(&self) -> bool {
+        match self {
+            ApiError::Platform(err) => err.kind().duplicate(),
+            ApiError::Fallback { last, .. } => last.is_duplicate(),
+            _ => false,
+        }
+    }
+
+    pub fn is_transient(&self) -> bool {
+        match self {
+            ApiError::Transport(_) | ApiError::Timeout(_) => true,
+            ApiError::Status { status, .. } => is_transient_status(*status),
+            ApiError::Platform(err) => err.is_retryable(&[]),
+            ApiError::Fallback { last, .. } => last.is_transient(),
             _ => false,
         }
     }
@@ -317,7 +347,7 @@ mod tests {
         assert_eq!(ErrorKind::Audit.label(), "审核中");
         assert_eq!(ErrorKind::Param.label(), "参数类");
         assert_eq!(ErrorKind::Auth.label(), "认证类");
-        assert_eq!(ErrorKind::ALL.len(), 9);
+        assert_eq!(ErrorKind::ALL.len(), 10);
         assert!(ErrorKind::Server.server_side());
         assert!(!ErrorKind::Param.server_side(), "参数类不该算服务器类");
         assert!(ErrorKind::PassiveExpired.passive_expired());
@@ -341,8 +371,8 @@ mod tests {
         assert_eq!(classify(304061), ErrorKind::Param);
         assert_eq!(
             classify(40054005),
-            ErrorKind::PassiveExpired,
-            "同一 msg_id 的被动回复被去重说明锚点已不可再用, 必须走主动降级"
+            ErrorKind::Duplicate,
+            "去重码是幂等收敛信号, 首次命中要换 seq 重发, 重试命中才算已投递"
         );
         assert_eq!(classify(304103), ErrorKind::PassiveExpired);
         assert_eq!(classify(40034031), ErrorKind::PassiveExpired);
