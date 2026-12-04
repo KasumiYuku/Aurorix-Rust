@@ -50,16 +50,40 @@
   - `pub fn new(kv: Arc<dyn AdminKv>) -> Self`
   - `pub fn from_kv(kv: KvStore) -> Self`
 
+## `src/anchors.rs`
+
+- `pub const ANCHORS_UNNEST: &str = "INSERT INTO passive_anchors (scene, kind, anchor_id, conv, event_id, expires_at, used)\n\t\tSELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::bigint[], $7::smallint[])\n\t\tON CONFLICT (scene, kind, anchor_id) DO UPDATE SET\n\t\t\tconv = EXCLUDED.conv,\n\t\t\tevent_id = CASE WHEN EXCLUDED.event_id <> '' THEN EXCLUDED.event_id ELSE passive_anchors.event_id END,\n\t\t\texpires_at = GREATEST(passive_anchors.expires_at, EXCLUDED.expires_at),\n\t\t\tused = GREATEST(passive_anchors.used, EXCLUDED.used)"`
+- `pub const ANCHORS_LOAD: &str = "SELECT scene, kind, anchor_id, conv, event_id, expires_at, used\n\t\tFROM passive_anchors\n\t\tWHERE expires_at > $1 AND used < $2\n\t\tORDER BY expires_at DESC\n\t\tLIMIT $3"`
+- `pub const ANCHORS_GC: &str = "DELETE FROM passive_anchors WHERE expires_at < $1"`
+- `pub const ANCHORS_LOAD_LIMIT: i64 = 65536`
+- `pub struct AnchorRow`
+- `impl AnchorRow`
+  - `pub fn new(conv: &str, event_id: &str, expires_at: i64, used: u8) -> Self`
+- `pub struct AnchorBatch`
+- `impl AnchorBatch`
+  - `pub fn insert(&mut self, scene: Scene, kind: AnchorKind, anchor_id: &str, row: AnchorRow)`
+  - `pub fn of(scene: Scene, kind: AnchorKind, anchor_id: &str, row: AnchorRow) -> Self`
+- `pub struct AnchorFlushSink`
+- `impl AnchorFlushSink`
+  - `pub fn new(pool: PgPool) -> Self`
+  - `pub fn pool(&self) -> &PgPool`
+- `pub type AnchorBatcher = Batcher<AnchorBatch, AnchorFlushSink>`
+- `pub struct LoadedAnchor`
+- `pub struct AnchorStore`
+- `impl AnchorStore`
+  - `pub fn new(pool: PgPool) -> Self`
+  - `pub fn pool(&self) -> &PgPool`
+- `pub fn anchor_batcher(pool: PgPool, config: BatchConfig) -> AnchorBatcher`
+
 ## `src/batch.rs`
 
 - `pub const DEFAULT_MAX_BATCH: usize = 256`
 - `pub const DEFAULT_CAPACITY: usize = 4096`
 - `pub const DEFAULT_FLUSH_INTERVAL: Duration = Duration::from_millis(250)`
+- `pub const DEFAULT_MAX_ATTEMPTS: usize = 5`
 - `pub const TRIM_AFTER_ROWS: usize = 64`
-- `pub const STATS_CONVERSATIONS_UNNEST: &str = "INSERT INTO stats_conversations (scene, id, name, msg_count, friend)\n\t\tSELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::boolean[])\n\t\tON CONFLICT (scene, id) DO UPDATE SET\n\t\t\tmsg_count = stats_conversations.msg_count + excluded.msg_count,\n\t\t\tname = CASE WHEN excluded.name <> '' THEN excluded.name ELSE stats_conversations.name END,\n\t\t\tfriend = stats_conversations.friend OR excluded.friend"`
-- `pub const STATS_DAILY_UNNEST: &str = "INSERT INTO stats_daily (day, recv, sent, button)\n\t\tSELECT * FROM UNNEST($1::text[], $2::bigint[], $3::bigint[], $4::bigint[])\n\t\tON CONFLICT (day) DO UPDATE SET\n\t\t\trecv = stats_daily.recv + excluded.recv,\n\t\t\tsent = stats_daily.sent + excluded.sent,\n\t\t\tbutton = stats_daily.button + excluded.button"`
-- `pub const INBOX_MESSAGES_UNNEST: &str = "INSERT INTO inbox_messages (conv_id, direction, sender_id, sender_name, content, platform_msg_id, created_at)\n\t\tSELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[])"`
-- `pub const INBOX_CONVERSATIONS_UNNEST: &str = "INSERT INTO inbox_conversations (id, kind, name, last_at, last_preview)\n\t\tSELECT id, kind, '', last_at, last_preview\n\t\tFROM UNNEST($1::text[], $2::text[], $3::bigint[], $4::text[]) AS merged (id, kind, last_at, last_preview)\n\t\tON CONFLICT (id) DO UPDATE SET\n\t\t\tkind = excluded.kind,\n\t\t\tlast_at = GREATEST(inbox_conversations.last_at, excluded.last_at),\n\t\t\tlast_preview = CASE\n\t\t\t\tWHEN excluded.last_at >= inbox_conversations.last_at THEN excluded.last_preview\n\t\t\t\tELSE inbox_conversations.last_preview END"`
+- `pub use crate::inbox::{INBOX_CONVERSATIONS_UNNEST, INBOX_MESSAGES_UNNEST}`
+- `pub use crate::stats::{STATS_CONVERSATIONS_UNNEST, STATS_DAILY_UNNEST}`
 - `pub type BatchFuture<'a> = Pin<Box<dyn Future<Output = DbResult<usize>> + Send + 'a>>`
 - `pub enum DurabilityPolicy`
 - `impl DurabilityPolicy`
@@ -73,6 +97,7 @@
   - `pub const fn with_flush_interval(mut self, flush_interval: Duration) -> Self`
   - `pub const fn with_durability(mut self, durability: DurabilityPolicy) -> Self`
   - `pub const fn with_retain_on_failure(mut self, retain_on_failure: bool) -> Self`
+  - `pub const fn with_max_attempts(mut self, max_attempts: usize) -> Self`
 - `pub trait BatchMerge: Clone + Default + Send + 'static`
 - `pub trait BatchSink<T: BatchMerge>: Send + Sync`
 - `pub struct FlushReport`
@@ -85,6 +110,7 @@
   - `pub fn pending_rows(&self) -> usize`
   - `pub fn is_running(&self) -> bool`
   - `pub fn stats(&self) -> BatcherStats`
+  - `pub fn last_error(&self) -> Option<String>`
   - `pub fn absorb(&self, delta: T) -> DbResult<()>`
   - `pub fn start_background(self: &Arc<Self>, interval: Duration) -> DbResult<()>`
 - `pub struct ConversationDelta`
@@ -99,11 +125,13 @@
 - `impl StatsFlushSink`
   - `pub fn new(pool: PgPool) -> Self`
   - `pub fn with_keep_days(pool: PgPool, keep_days: i64) -> Self`
-  - `pub fn pool(&self) -> &PgPool`
+  - `pub fn store(&self) -> &StatsStore`
 - `pub struct InboxFlushSink`
 - `impl InboxFlushSink`
   - `pub fn new(pool: PgPool) -> Self`
-  - `pub fn pool(&self) -> &PgPool`
+  - `pub fn with_store(store: InboxStore) -> Self`
+  - `pub fn store(&self) -> &InboxStore`
+  - `pub fn dirty(&self) -> Arc<DirtyConversations>`
 - `pub type StatsBatcher = Batcher<StatsBatch, StatsFlushSink>`
 - `pub type InboxBatcher = Batcher<InboxBatch, InboxFlushSink>`
 - `pub struct WriteBehind`
@@ -111,6 +139,7 @@
   - `pub fn start_background(&self, interval: Duration) -> DbResult<()>`
   - `pub fn stats_counters(&self) -> BatcherStats`
   - `pub fn inbox_counters(&self) -> BatcherStats`
+  - `pub fn inbox_maintenance(&self) -> InboxMaintenance`
 - `pub fn stats_rows_of(batch: &StatsBatch) -> usize`
 - `pub fn conv_delta(name: &str, msg: i64, friend: bool) -> ConvDelta`
 - `pub fn day_delta(recv: i64, sent: i64, button: i64) -> DayDelta`
@@ -244,12 +273,16 @@
 ## `src/error.rs`
 
 - `pub enum DbError`
+- `impl DbError`
+  - `pub fn is_permanent(&self) -> bool`
 - `pub type DbResult<T> = Result<T, DbError>`
 
 ## `src/inbox.rs`
 
 - `pub const MAX_PER_CONVERSATION: i64 = 500`
 - `pub const MAX_AGE_DAYS: i64 = 90`
+- `pub const TRIM_BATCH_ROWS: i64 = 2048`
+- `pub const TRIM_SWEEP_PASSES: usize = 8`
 - `pub const PREVIEW_RUNES: usize = 60`
 - `pub const DEFAULT_PAGE_SIZE: i64 = 50`
 - `pub const MAX_PAGE_SIZE: i64 = 200`
@@ -264,17 +297,36 @@
 - `pub const UPSERT_CONVERSATION: &str = "INSERT INTO inbox_conversations (id, kind, name, last_at, last_preview) VALUES ($1, $2, '', $3, $4)\n\t\t ON CONFLICT (id) DO UPDATE SET\n\t\t kind = excluded.kind,\n\t\t last_at = GREATEST(inbox_conversations.last_at, excluded.last_at),\n\t\t last_preview = CASE\n\t\t WHEN excluded.last_at >= inbox_conversations.last_at THEN excluded.last_preview\n\t\t ELSE inbox_conversations.last_preview END"`
 - `pub const SELECT_CONVERSATIONS: &str =`
 - `pub const SELECT_CONVERSATIONS_PAGE: &str = "SELECT id, kind, name, last_at, last_preview FROM inbox_conversations ORDER BY last_at DESC, id LIMIT $1 OFFSET $2"`
+- `pub const SELECT_CONVERSATIONS_FILTERED: &str = "SELECT id, kind, name, last_at, last_preview FROM inbox_conversations WHERE $1 = '' OR name ILIKE $1 OR id ILIKE $1 ORDER BY last_at DESC, id LIMIT $2 OFFSET $3"`
+- `pub const COUNT_CONVERSATIONS_FILTERED: &str =`
 - `pub const SELECT_CONVERSATION: &str =`
 - `pub const UPDATE_NAME: &str =`
 - `pub const SELECT_NAME: &str = "SELECT name FROM inbox_conversations WHERE id = $1"`
-- `pub const TRIM_AGE: &str = "DELETE FROM inbox_messages WHERE created_at < $1"`
-- `pub const TRIM_FULL_CONVERSATIONS: &str =`
-- `pub const TRIM_CONVERSATION: &str = "DELETE FROM inbox_messages WHERE conv_id = $1 AND id <= (\n\t\t\t SELECT id FROM inbox_messages WHERE conv_id = $2 ORDER BY id DESC LIMIT 1 OFFSET $3)"`
+- `pub const TRIM_AGE_BATCH: &str = "DELETE FROM inbox_messages WHERE id IN (\n\t\t SELECT id FROM inbox_messages WHERE created_at < $1 ORDER BY id LIMIT $2)"`
+- `pub const TRIM_DIRTY_CONVERSATIONS: &str = "DELETE FROM inbox_messages\n\t\t WHERE id IN (\n\t\t SELECT id FROM (\n\t\t SELECT id, row_number() OVER (PARTITION BY conv_id ORDER BY id DESC) AS rank\n\t\t FROM inbox_messages WHERE conv_id = ANY($1::text[])\n\t\t ) ranked WHERE rank > $2)"`
+- `pub const INBOX_MESSAGES_UNNEST: &str = "INSERT INTO inbox_messages (conv_id, direction, sender_id, sender_name, content, platform_msg_id, created_at)\n\t\tSELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[])"`
+- `pub const INBOX_CONVERSATIONS_UNNEST: &str = "INSERT INTO inbox_conversations (id, kind, name, last_at, last_preview)\n\t\tSELECT id, kind, '', last_at, last_preview\n\t\tFROM UNNEST($1::text[], $2::text[], $3::bigint[], $4::text[]) AS merged (id, kind, last_at, last_preview)\n\t\tON CONFLICT (id) DO UPDATE SET\n\t\t\tkind = excluded.kind,\n\t\t\tlast_at = GREATEST(inbox_conversations.last_at, excluded.last_at),\n\t\t\tlast_preview = CASE\n\t\t\t\tWHEN excluded.last_at >= inbox_conversations.last_at THEN excluded.last_preview\n\t\t\t\tELSE inbox_conversations.last_preview END"`
 - `pub const SEED_FROM_STATS: &str = "INSERT INTO inbox_conversations (id, kind, name, last_at, last_preview)\n\t\t SELECT id, scene, name, 0, '' FROM stats_conversations\n\t\t ON CONFLICT (id) DO NOTHING"`
 - `pub struct InboxStore`
 - `impl InboxStore`
   - `pub fn new(pool: PgPool) -> Self`
   - `pub fn pool(&self) -> &PgPool`
+- `pub struct DirtyConversations`
+- `impl DirtyConversations`
+  - `pub fn new() -> Self`
+  - `pub fn mark(&self, conv_id: &str)`
+  - `pub fn mark_all<'a>(&self, conv_ids: impl IntoIterator<Item = &'a str>)`
+  - `pub fn drain(&self) -> Vec<String>`
+  - `pub fn len(&self) -> usize`
+  - `pub fn is_empty(&self) -> bool`
+- `pub struct TrimReport`
+- `impl TrimReport`
+  - `pub fn is_empty(&self) -> bool`
+- `pub struct InboxMaintenance`
+- `impl InboxMaintenance`
+  - `pub fn new(store: InboxStore, dirty: Arc<DirtyConversations>) -> Self`
+  - `pub fn with_limits(mut self, per_conversation: i64, age_days: i64, batch_rows: i64) -> Self`
+  - `pub fn dirty(&self) -> &Arc<DirtyConversations>`
 - `pub fn preview(content: &str) -> String`
 
 ## `src/kv.rs`
@@ -304,15 +356,16 @@
 ## `src/lib.rs`
 
 - `pub use admin::{ now_rfc3339, snapshot_key, snapshot_name, AdminFuture, AdminKv, AssetProvider, AssetStore, BanEntry, BanStore, PanelBody, PanelItem, PanelRecord, PanelSnapshot, PanelStore, PgKv, SnapshotIndexEntry, ASSET_PROVIDERS_KEY, ASSET_WHITELIST_KEY, BAN_MESSAGE_LIMIT, DEFAULT_BAN_MESSAGE, PANEL_KEY, PANEL_SNAPSHOT_LIMIT, PANEL_TARGET_ALL, ROSTER_KEY, SNAPSHOT_INDEX_KEY, SNAPSHOT_KEY_PREFIX, }`
-- `pub use batch::{ conv_delta, day_delta, stats_rows_of, BatchConfig, BatchFuture, BatchMerge, BatchSink, Batcher, BatcherStats, ConversationDelta, DurabilityPolicy, FlushReport, InboxBatch, InboxBatcher, InboxFlushSink, StatsBatcher, StatsFlushSink, WriteBehind, DEFAULT_CAPACITY, DEFAULT_FLUSH_INTERVAL, DEFAULT_MAX_BATCH, INBOX_CONVERSATIONS_UNNEST, INBOX_MESSAGES_UNNEST, STATS_CONVERSATIONS_UNNEST, STATS_DAILY_UNNEST, }`
+- `pub use anchors::{ anchor_batcher, AnchorBatch, AnchorBatcher, AnchorFlushSink, AnchorRow, AnchorStore, LoadedAnchor, ANCHORS_GC, ANCHORS_LOAD, ANCHORS_LOAD_LIMIT, ANCHORS_UNNEST, }`
+- `pub use batch::{ conv_delta, day_delta, stats_rows_of, BatchConfig, BatchFuture, BatchMerge, BatchSink, Batcher, BatcherStats, ConversationDelta, DurabilityPolicy, FlushReport, InboxBatch, InboxBatcher, InboxFlushSink, StatsBatcher, StatsFlushSink, WriteBehind, DEFAULT_CAPACITY, DEFAULT_FLUSH_INTERVAL, DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_BATCH, STATS_CONVERSATIONS_UNNEST, STATS_DAILY_UNNEST, }`
 - `pub use cache::{ BanCache, CacheFuture, CacheStats, HotCache, RosterSource, RosterView, StalePolicy, }`
 - `pub use config::{ AccessConfig, AccessRule, AppConfig, Deny, Maintenance, TemplatesConfig, CONFIG_FILE, DEFAULT_DATABASE, DEFAULT_DATA_DIR, DEFAULT_OVERRIDE_DIR, DEFAULT_RELOAD_SECONDS, }`
 - `pub use config_cache::{ ConfigCache, ConfigCacheStats, CONFIG_NAMESPACE, DEFAULT_CONFIG_LIMIT_BYTES, KV_SCAN, }`
 - `pub use doctor::{ verify_existing_schema, SchemaReport, TableReport, TypeMismatch, COLUMNS_QUERY, INDEXES_QUERY, TABLES_QUERY, }`
 - `pub use error::{DbError, DbResult}`
-- `pub use inbox::{Conversation, Direction, InboxStore, Message}`
+- `pub use inbox::{ preview, Conversation, Direction, DirtyConversations, InboxMaintenance, InboxStore, Message, TrimReport, INBOX_CONVERSATIONS_UNNEST, INBOX_MESSAGES_UNNEST, MAX_AGE_DAYS, MAX_PER_CONVERSATION, TRIM_AGE_BATCH, TRIM_BATCH_ROWS, TRIM_DIRTY_CONVERSATIONS, TRIM_SWEEP_PASSES, }`
 - `pub use kv::{KvStore, SCOPE_COMMAND, SCOPE_GLOBAL, SCOPE_PLUGIN, SCOPE_USER}`
-- `pub use plugin_db::{ BulkheadPermit, InMemoryMigrationExecutor, MigrationExecutor, MigrationFuture, MigrationRegistry, MigrationReport, MigrationStep, PgMigrationExecutor, PluginBulkheadStats, PluginDb, PluginDbMetrics, PluginDbRegistry, RegistryConfig, DEFAULT_MAX_CONCURRENT, DEFAULT_RESERVED_CORE_CONNECTIONS, PLUGIN_MIGRATIONS_DDL, PLUGIN_MIGRATIONS_TABLE, PLUGIN_MIGRATION_RECORD, PLUGIN_MIGRATION_VERSIONS, }`
+- `pub use plugin_db::{ BulkheadPermit, InMemoryMigrationExecutor, MigrationExecutor, MigrationFuture, MigrationLock, MigrationRegistry, MigrationReport, MigrationStep, PgMigrationExecutor, PluginBulkheadStats, PluginDb, PluginDbMetrics, PluginDbRegistry, RegistryConfig, DEFAULT_MAX_CONCURRENT, DEFAULT_RESERVED_CORE_CONNECTIONS, MIGRATION_LOCK_KEY, MIGRATION_LOCK_SQL, MIGRATION_UNLOCK_SQL, PLUGIN_MIGRATIONS_DDL, PLUGIN_MIGRATIONS_TABLE, PLUGIN_MIGRATION_RECORD, PLUGIN_MIGRATION_VERSIONS, }`
 - `pub use pool::Db`
 - `pub use schema::{ core_table, ColumnSpec, TableSpec, CORE_TABLES, CORE_TABLE_NAMES, INBOX_CONVERSATIONS_COLUMNS, INBOX_MESSAGES_COLUMNS, KV_DATA_COLUMNS, STATS_CONVERSATIONS_COLUMNS, STATS_DAILY_COLUMNS, STATS_MIGRATIONS_COLUMNS, }`
 - `pub use stats::{ ConvDelta, ConversationRow, Counts, DayDelta, DayStat, LifeTotals, StatsBatch, StatsStore, StatsView, }`
@@ -323,6 +376,9 @@
 - `pub const PLUGIN_MIGRATIONS_DDL: &str = "CREATE TABLE IF NOT EXISTS plugin_migrations (\n\tplugin_id TEXT NOT NULL,\n\tversion BIGINT NOT NULL,\n\tname TEXT NOT NULL,\n\tapplied_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n\tPRIMARY KEY (plugin_id, version)\n)"`
 - `pub const PLUGIN_MIGRATION_VERSIONS: &str =`
 - `pub const PLUGIN_MIGRATION_RECORD: &str = "INSERT INTO plugin_migrations (plugin_id, version, name) VALUES ($1, $2, $3) ON CONFLICT (plugin_id, version) DO NOTHING"`
+- `pub const MIGRATION_LOCK_KEY: i64 = 0x6175_726F_7269_7801`
+- `pub const MIGRATION_LOCK_SQL: &str = "SELECT pg_advisory_lock($1)"`
+- `pub const MIGRATION_UNLOCK_SQL: &str = "SELECT pg_advisory_unlock($1)"`
 - `pub const DEFAULT_MAX_CONCURRENT: usize = 4`
 - `pub const DEFAULT_RESERVED_CORE_CONNECTIONS: usize = 4`
 - `pub type MigrationFuture<'a, T> = Pin<Box<dyn Future<Output = DbResult<T>> + Send + 'a>>`
@@ -333,6 +389,9 @@
   - `pub fn applied_count(&self) -> usize`
   - `pub fn skipped_count(&self) -> usize`
 - `pub trait MigrationExecutor: Send + Sync`
+- `pub struct MigrationLock`
+- `impl MigrationLock`
+  - `pub fn key(&self) -> i64`
 - `pub struct PgMigrationExecutor`
 - `impl PgMigrationExecutor`
   - `pub fn new(pool: PgPool) -> Self`
@@ -396,6 +455,8 @@
 - `pub const MIN_CONNECTIONS: u32 = 2`
 - `pub const MAX_IDLE_CONNECTIONS: u32 = 8`
 - `pub const MAX_LIFETIME_SECONDS: u64 = 3600`
+- `pub const ACQUIRE_TIMEOUT_SECONDS: u64 = 30`
+- `pub const IDLE_TIMEOUT_SECONDS: u64 = 600`
 - `pub struct Db`
 - `impl Db`
   - `pub fn config_cache(&self) -> Arc<ConfigCache>`
@@ -409,8 +470,10 @@
   - `pub fn panels(&self) -> PanelStore`
   - `pub fn assets(&self) -> AssetStore`
   - `pub fn ban_cache(&self) -> BanCache`
+  - `pub fn anchors(&self) -> crate::anchors::AnchorStore`
   - `pub fn stats_batcher(&self, config: BatchConfig) -> Arc<StatsBatcher>`
   - `pub fn inbox_batcher(&self, config: BatchConfig) -> Arc<InboxBatcher>`
+  - `pub fn anchor_batcher(&self, config: BatchConfig) -> Arc<AnchorBatcher>`
   - `pub fn write_behind(&self, config: BatchConfig) -> WriteBehind`
   - `pub fn plugin_registry(&self, config: RegistryConfig) -> PluginDbRegistry`
 
@@ -426,7 +489,9 @@
 - `pub const INBOX_MESSAGES: &str = "CREATE TABLE IF NOT EXISTS inbox_messages (\n\tid BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n\tconv_id TEXT NOT NULL,\n\tdirection TEXT NOT NULL,\n\tsender_id TEXT NOT NULL DEFAULT '',\n\tsender_name TEXT NOT NULL DEFAULT '',\n\tcontent TEXT NOT NULL DEFAULT '',\n\tplatform_msg_id TEXT NOT NULL DEFAULT '',\n\tcreated_at BIGINT NOT NULL\n)"`
 - `pub const INBOX_MESSAGES_CONV_INDEX: &str =`
 - `pub const INBOX_MESSAGES_AT_INDEX: &str =`
-- `pub const STATEMENTS: [&str; 10] = [`
+- `pub const PASSIVE_ANCHORS: &str = "CREATE TABLE IF NOT EXISTS passive_anchors (\n\tscene TEXT NOT NULL,\n\tkind TEXT NOT NULL,\n\tanchor_id TEXT NOT NULL,\n\tconv TEXT NOT NULL,\n\tevent_id TEXT NOT NULL DEFAULT '',\n\texpires_at BIGINT NOT NULL,\n\tused SMALLINT NOT NULL DEFAULT 0,\n\tPRIMARY KEY (scene, kind, anchor_id)\n)"`
+- `pub const PASSIVE_ANCHORS_EXPIRY: &str =`
+- `pub const STATEMENTS: [&str; 12] = [`
 - `pub struct ColumnSpec`
 - `pub struct TableSpec`
 - `pub const TEXT: &str = "text"`
@@ -434,22 +499,25 @@
 - `pub const BOOLEAN: &str = "boolean"`
 - `pub const BYTEA: &str = "bytea"`
 - `pub const TIMESTAMPTZ: &str = "timestamp with time zone"`
+- `pub const SMALLINT: &str = "smallint"`
 - `pub const KV_DATA_COLUMNS: &[ColumnSpec] = &[`
 - `pub const STATS_CONVERSATIONS_COLUMNS: &[ColumnSpec] = &[`
 - `pub const STATS_DAILY_COLUMNS: &[ColumnSpec] = &[`
 - `pub const STATS_MIGRATIONS_COLUMNS: &[ColumnSpec] = &[`
 - `pub const INBOX_CONVERSATIONS_COLUMNS: &[ColumnSpec] = &[`
 - `pub const INBOX_MESSAGES_COLUMNS: &[ColumnSpec] = &[`
+- `pub const PASSIVE_ANCHORS_COLUMNS: &[ColumnSpec] = &[`
 - `pub const CORE_TABLES: &[TableSpec] = &[`
 - `pub fn core_table(name: &str) -> Option<&'static TableSpec>`
-- `pub const CORE_TABLE_NAMES: [&str; 6] = [`
+- `pub const CORE_TABLE_NAMES: [&str; 7] = [`
 
 ## `src/stats.rs`
 
 - `pub const KEEP_DAYS: i64 = 90`
 - `pub const TOP_LIMIT: i64 = 10`
-- `pub const CONV_UPSERT: &str = "INSERT INTO stats_conversations (scene, id, name, msg_count, friend) VALUES ($1, $2, $3, $4, $5)\n\t\tON CONFLICT (scene, id) DO UPDATE SET\n\t\t\tmsg_count = stats_conversations.msg_count + excluded.msg_count,\n\t\t\tname = CASE WHEN excluded.name <> '' THEN excluded.name ELSE stats_conversations.name END,\n\t\t\tfriend = stats_conversations.friend OR excluded.friend"`
-- `pub const DAY_UPSERT: &str = "INSERT INTO stats_daily (day, recv, sent, button) VALUES ($1, $2, $3, $4)\n\t\tON CONFLICT (day) DO UPDATE SET\n\t\t\trecv = stats_daily.recv + excluded.recv,\n\t\t\tsent = stats_daily.sent + excluded.sent,\n\t\t\tbutton = stats_daily.button + excluded.button"`
+- `pub const STATS_CONVERSATIONS_UNNEST: &str = "INSERT INTO stats_conversations (scene, id, name, msg_count, friend)\n\t\tSELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::boolean[])\n\t\tON CONFLICT (scene, id) DO UPDATE SET\n\t\t\tmsg_count = stats_conversations.msg_count + excluded.msg_count,\n\t\t\tname = CASE WHEN excluded.name <> '' THEN excluded.name ELSE stats_conversations.name END,\n\t\t\tfriend = stats_conversations.friend OR excluded.friend"`
+- `pub const STATS_DAILY_UNNEST: &str = "INSERT INTO stats_daily (day, recv, sent, button)\n\t\tSELECT * FROM UNNEST($1::text[], $2::bigint[], $3::bigint[], $4::bigint[])\n\t\tON CONFLICT (day) DO UPDATE SET\n\t\t\trecv = stats_daily.recv + excluded.recv,\n\t\t\tsent = stats_daily.sent + excluded.sent,\n\t\t\tbutton = stats_daily.button + excluded.button"`
+- `pub const STATS_CONVERSATION_NAME: &str = "INSERT INTO stats_conversations (scene, id, name) VALUES ($1, $2, $3)\n\t\tON CONFLICT (scene, id) DO UPDATE SET\n\t\t\tname = CASE WHEN excluded.name <> '' THEN excluded.name ELSE stats_conversations.name END"`
 - `pub const BACKFILL_GROUPS: &str = "INSERT INTO stats_conversations (scene, id, name, msg_count)\n\t\tSELECT $1, group_id, name, msg_count FROM stats_groups\n\t\tON CONFLICT DO NOTHING"`
 - `pub const BACKFILL_PEERS: &str = "INSERT INTO stats_conversations (scene, id, name, msg_count, friend)\n\t\tSELECT $1, peer_id, '', msg_count, true FROM stats_peers\n\t\tON CONFLICT (scene, id) DO UPDATE SET friend = true"`
 - `pub const MARK_MIGRATED: &str =`
@@ -470,6 +538,7 @@
   - `pub fn is_empty(&self) -> bool`
   - `pub fn received(&mut self, scene: Scene, id: &str, name: &str) -> &mut Self`
   - `pub fn count_day(&mut self, day: &str, recv: i64, sent: i64, button: i64) -> &mut Self`
+  - `pub fn rows(&self) -> usize`
 - `pub struct DayStat`
 - `pub struct ConversationRow`
 - `pub struct Counts`

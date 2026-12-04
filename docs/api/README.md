@@ -5,21 +5,22 @@
 
 | crate | 条目 |
 |---|---|
-| [`aurorix-admin`](aurorix-admin.md) | 258 |
-| [`aurorix-api`](aurorix-api.md) | 252 |
-| [`aurorix-assets`](aurorix-assets.md) | 320 |
-| [`aurorix-bot`](aurorix-bot.md) | 381 |
+| [`aurorix-admin`](aurorix-admin.md) | 271 |
+| [`aurorix-api`](aurorix-api.md) | 368 |
+| [`aurorix-assets`](aurorix-assets.md) | 357 |
+| [`aurorix-bot`](aurorix-bot.md) | 473 |
 | [`aurorix-buttons`](aurorix-buttons.md) | 149 |
-| [`aurorix-core`](aurorix-core.md) | 137 |
-| [`aurorix-db`](aurorix-db.md) | 437 |
-| [`aurorix-gateway`](aurorix-gateway.md) | 192 |
-| [`aurorix-log`](aurorix-log.md) | 199 |
+| [`aurorix-core`](aurorix-core.md) | 162 |
+| [`aurorix-db`](aurorix-db.md) | 503 |
+| [`aurorix-gateway`](aurorix-gateway.md) | 199 |
+| [`aurorix-log`](aurorix-log.md) | 215 |
 | [`aurorix-macros`](aurorix-macros.md) | 2 |
-| [`aurorix-plugin`](aurorix-plugin.md) | 454 |
+| [`aurorix-matcher`](aurorix-matcher.md) | 69 |
+| [`aurorix-plugin`](aurorix-plugin.md) | 515 |
 | [`aurorix-protocol`](aurorix-protocol.md) | 75 |
-| [`aurorix-render`](aurorix-render.md) | 533 |
+| [`aurorix-render`](aurorix-render.md) | 642 |
 | [`aurorix-sdk`](aurorix-sdk.md) | 36 |
-| [`aurorix-template`](aurorix-template.md) | 109 |
+| [`aurorix-template`](aurorix-template.md) | 119 |
 | [`example-rating`](example-rating.md) | 67 |
 
 手写文档见 [../README.md](../README.md)。

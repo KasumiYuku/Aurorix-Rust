@@ -2,12 +2,23 @@
 
 > 本文件由 `cargo run -p xtask -- gen-api` 从源码生成，请勿手改。完整签名与泛型约束用 `cargo doc --workspace --no-deps --open` 查看。
 
+## `src/ack.rs`
+
+- `pub const MODULE: &str = "ack"`
+- `pub struct InteractionAck`
+- `impl InteractionAck`
+  - `pub fn new(transport: Arc<dyn ReplyTransport>, logger: Arc<Logger>) -> Self`
+  - `pub fn target(event: &ProtocolEvent) -> Option<String>`
+  - `pub fn ack_now(&self, event: &ProtocolEvent) -> bool`
+
 ## `src/bot.rs`
 
 - `pub const MODULE: &str = "bot"`
 - `pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5)`
 - `pub const ADMIN_DRAIN: Duration = Duration::from_millis(500)`
 - `pub const MEMORY_HEARTBEAT: Duration = Duration::from_secs(60)`
+- `pub const ANCHOR_MAINTENANCE: Duration = Duration::from_secs(180)`
+- `pub const HIGH_WARN_EVERY: Duration = Duration::from_secs(600)`
 - `pub const DEFAULT_EVENT_BUFFER: usize = 1024`
 - `pub const CONTROL_BUFFER: usize = 8`
 - `pub const SUPERVISED_ENV: &str = "AURORIX_SUPERVISED"`
@@ -20,6 +31,8 @@
 - `pub struct Runtime`
 - `impl Runtime`
   - `pub fn config(&self) -> &Arc<BotConfig>`
+  - `pub fn settings(&self) -> &Arc<LiveSettings>`
+  - `pub fn app_config(&self) -> AppConfig`
   - `pub fn plugin_config(&self) -> &Arc<PluginConfigStore>`
   - `pub fn template_reload_count(&self) -> u64`
   - `pub fn template_reload_active(&self) -> bool`
@@ -49,6 +62,7 @@
   - `pub fn send(&self, command: ControlCommand) -> bool`
   - `pub fn request_stop(&self) -> bool`
   - `pub fn request_restart(&self) -> bool`
+- `pub type LiveHook = Arc<dyn Fn(&BotConfig) + Send + Sync>`
 - `pub struct Bot`
 - `impl Bot`
   - `pub fn builder(config: BotConfig) -> BotBuilder`
@@ -64,11 +78,12 @@
 - `pub struct BotBuilder`
 - `impl BotBuilder`
   - `pub fn new(config: BotConfig) -> Self`
+  - `pub fn with_live_hook(mut self, hook: Arc<dyn Fn(&BotConfig) + Send + Sync>) -> Self`
   - `pub fn config(mut self, config: BotConfig) -> Self`
   - `pub fn allow_fallbacks(mut self) -> Self`
   - `pub fn fallback_policy(mut self, policy: FallbackPolicy) -> Self`
   - `pub fn with_transport(mut self, transport: Arc<dyn ReplyTransport>) -> Self`
-  - `pub fn with_api(self, api: Arc<BotApi>) -> Self`
+  - `pub fn with_api(mut self, api: Arc<BotApi>) -> Self`
   - `pub fn with_tokens(mut self, tokens: Arc<dyn TokenSource>) -> Self`
   - `pub fn with_gateway_transport(mut self, transport: Arc<dyn Transport>) -> Self`
   - `pub fn with_kv(mut self, kv: Arc<dyn KvBackend>) -> Self`
@@ -78,7 +93,9 @@
   - `pub fn with_database(mut self, database: Arc<aurorix_db::Db>) -> Self`
   - `pub fn with_render(mut self, renderer: Arc<dyn Renderer>) -> Self`
   - `pub fn with_images(mut self, images: Arc<dyn aurorix_api::ImageStore>) -> Self`
+  - `pub fn with_asset_reload( …`
   - `pub fn with_footers(mut self, footers: Arc<aurorix_buttons::FooterHub>) -> Self`
+  - `pub fn with_callbacks(mut self, callbacks: Arc<aurorix_plugin::CallbackBook>) -> Self`
   - `pub fn with_jobs(mut self, jobs: Arc<aurorix_plugin::JobRegistry>) -> Self`
   - `pub fn with_logger(mut self, logger: Arc<Logger>) -> Self`
   - `pub fn with_templates(mut self, templates: Arc<TemplateRegistry>) -> Self`
@@ -87,7 +104,8 @@
   - `pub fn with_template_override(mut self, dir: impl Into<String>) -> Self`
   - `pub fn with_roles(mut self, roles: Arc<dyn RoleResolver>) -> Self`
   - `pub fn with_plugin_config(mut self, sink: Arc<dyn PluginConfigurable>) -> Self`
-  - `pub fn with_config_path(mut self, path: impl Into<std::path::PathBuf>) -> Self`
+  - `pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self`
+  - `pub fn with_app_config(mut self, config: AppConfig) -> Self`
   - `pub fn with_panel_remote(mut self, remote: Arc<dyn aurorix_admin::PanelRemote>) -> Self`
   - `pub fn with_signal_handling(mut self, enabled: bool) -> Self`
   - `pub fn with_event_buffer(mut self, capacity: usize) -> Self`
@@ -98,7 +116,12 @@
 - `pub struct AdminPlugins`
 - `impl AdminPlugins`
   - `pub fn new(registry: Arc<CommandRegistry>, config: Arc<PluginConfigStore>) -> Self`
+  - `pub fn with_app_config( …`
 - `pub fn role_label(role: Option<RoleRequired>) -> &'static str`
+
+## `src/card_cache.rs`
+
+- `pub use aurorix_render::card_cache::{budget_bytes, clear, entries, hits, misses, renders, used_bytes}`
 
 ## `src/config.rs`
 
@@ -110,6 +133,12 @@
 - `pub const DEFAULT_PROTOCOL: &str = "websocket"`
 - `pub const LOG_LEVELS: [&str; 4] = ["debug", "info", "warn", "error"]`
 - `pub struct BotConfig`
+- `pub struct LiveSettings`
+- `impl LiveSettings`
+  - `pub fn new(config: BotConfig) -> Self`
+  - `pub fn snapshot(&self) -> Arc<BotConfig>`
+  - `pub fn replace(&self, config: BotConfig)`
+  - `pub fn with<R>(&self, read: impl FnOnce(&BotConfig) -> R) -> R`
 - `impl BotConfig`
   - `pub fn new(appid: impl Into<String>, secret: impl Into<String>) -> Self`
   - `pub fn adaptive_render_pool() -> usize`
@@ -120,6 +149,7 @@
   - `pub fn with_render_pool(mut self, workers: usize) -> Self`
   - `pub fn with_intents(mut self, intents: Vec<String>) -> Self`
   - `pub fn with_maintenance(mut self, text: Option<String>) -> Self`
+  - `pub fn image_box(&self) -> aurorix_api::ImageBox`
   - `pub fn footer_enabled(&self) -> bool`
   - `pub fn footer_global_lines(&self) -> Vec<String>`
   - `pub fn footer_scene_lines(&self, scene: aurorix_core::Scene) -> Vec<String>`
@@ -180,10 +210,26 @@
   - `pub fn dedup_key(&self) -> (&str, &str)`
   - `pub fn parse(event: &ProtocolEvent) -> Option<Self>`
 - `pub fn mention_tag(scene: Scene, user: &str) -> String`
+- `pub fn markdown_mention(scene: Scene, user: &str) -> String`
+- `pub const AT_AVATAR_FETCH_PX: i32 = 140`
+- `pub const AT_AVATAR_SHOW_PX: i32 = 30`
+- `pub fn avatar_url(app_id: &str, user: &str, px: i32) -> String`
+- `pub fn avatar_mention(scene: Scene, app_id: &str, user: &str) -> String`
+- `pub fn strip_at_tags(content: &str) -> String`
+- `pub fn strip_leading_at(content: &str) -> String`
 - `pub fn filter_at(raw: &str) -> String`
 - `pub fn strip_mentions(content: &str, data: &Value) -> String`
 - `pub fn strip_leading_mention(content: &str) -> String`
 - `pub fn mentions_bot(data: &Value) -> bool`
+
+## `src/gateway_source.rs`
+
+- `pub const GATEWAY_INFO_FAILURE_DELAY: Duration = Duration::from_secs(5)`
+- `pub const GATEWAY_SESSION_DELAY: Duration = Duration::from_secs(3)`
+- `pub struct OfficialGatewaySource`
+- `impl OfficialGatewaySource`
+  - `pub fn new(api: Arc<BotApi>, logger: Arc<Logger>) -> Self`
+  - `pub fn reauth_delay_for(info: &GatewayBotInfo) -> Duration`
 
 ## `src/images.rs`
 
@@ -191,12 +237,17 @@
 - `pub struct HostImageStore`
 - `impl HostImageStore`
   - `pub fn new(host: Arc<ImageHost>) -> Self`
-  - `pub fn host(&self) -> &Arc<ImageHost>`
+  - `pub fn host(&self) -> Arc<ImageHost>`
+  - `pub fn replace(&self, host: Arc<ImageHost>)`
+- `pub struct HostReload`
+- `impl HostReload`
+  - `pub fn new(host: Arc<HostImageStore>, database: Arc<aurorix_db::Db>) -> Self`
 
 ## `src/interaction.rs`
 
 - `pub const INTERACTION_TYPE_BUTTON: i64 = 11`
 - `pub struct InteractionEvent`
+- `pub fn interaction_id(event: &ProtocolEvent) -> String`
 - `impl InteractionEvent`
   - `pub fn parse(event: &ProtocolEvent) -> Option<Self>`
   - `pub fn scene_of(chat_type: Option<i64>, scene: Option<&str>) -> Option<Scene>`
@@ -204,6 +255,7 @@
 ## `src/jobs.rs`
 
 - `pub const JOB_TICK: Duration = Duration::from_secs(1)`
+- `pub const JOB_TIMEOUT: Duration = Duration::from_secs(60)`
 - `pub const JOBS_MODULE: &str = "jobs"`
 - `pub struct JobRunner`
 - `impl JobRunner`
@@ -217,22 +269,25 @@
 
 ## `src/lib.rs`
 
-- `pub use bot::{ wait_for_shutdown_signal, Bot, BotBuilder, ControlCommand, FallbackPolicy, Runtime, RuntimeHandle, ShutdownReport, DEFAULT_EVENT_BUFFER, DEFAULT_SHUTDOWN_TIMEOUT, MODULE, SUPERVISED_ENV, UNSUPERVISED_RESTART_ERROR, }`
-- `pub use config::{ BotConfig, DEFAULT_ADMIN_LISTEN, DEFAULT_ADMIN_PORT, DEFAULT_LOG_LEVEL, DEFAULT_PROTOCOL, DEFAULT_PROXY_API, DEFAULT_RENDER_POOL, LOG_LEVELS, }`
+- `pub use ack::InteractionAck`
+- `pub use bot::{ wait_for_shutdown_signal, Bot, BotBuilder, ControlCommand, FallbackPolicy, LiveHook, Runtime, RuntimeHandle, ShutdownReport, DEFAULT_EVENT_BUFFER, DEFAULT_SHUTDOWN_TIMEOUT, MODULE, SUPERVISED_ENV, UNSUPERVISED_RESTART_ERROR, }`
+- `pub use config::{ BotConfig, LiveSettings, DEFAULT_ADMIN_LISTEN, DEFAULT_ADMIN_PORT, DEFAULT_LOG_LEVEL, DEFAULT_PROTOCOL, DEFAULT_PROXY_API, DEFAULT_RENDER_POOL, LOG_LEVELS, }`
 - `pub use error::{BotError, FALLBACK_HINT}`
 - `pub use event::{mention_tag, EventCategory, MessageEvent, MESSAGE_EVENTS}`
+- `pub use gateway_source::{ OfficialGatewaySource, GATEWAY_INFO_FAILURE_DELAY, GATEWAY_SESSION_DELAY, }`
 - `pub use lock::{ holder_pid, process_alive, InstanceLock, DEFAULT_LOCK_FILE, INSTANCE_CONFLICT, LOCK_FILE_ENV, }`
 - `pub use notice::{avatar_url, compose, mention, pick_index, pick_line, NoticeEvent, NoticeKind}`
 - `pub use panels::ApiPanelRemote`
 - `pub use pipeline::{ classify_send_error, Outcome, Pipeline, PipelineCounters, PipelineDeps, ProcessReport, PushReport, CARD_REPLY_KINDS, }`
 - `pub use plugin_config::PluginConfigStore`
-- `pub use ports::{ ApiTokens, CardView, ClosurePluginConfig, DbStats, InboxArchive, InboxBatch, InboxMessage, KvBackend, MemoryInbox, MemoryKv, MemoryStats, PluginConfigurable, RejectedTokens, Rendered, Renderer, ReplyTransport, SchedulerRenderer, StatsDelta, StatsRecorder, }`
+- `pub use pool::{ limits, limits_for, WorkPool, POOL_MAX, POOL_QUEUE, POOL_TIMEOUT, }`
+- `pub use ports::{ ApiTokens, CardView, ClosurePluginConfig, DbInbox, DbStats, InboxArchive, InboxBatch, InboxMessage, KvBackend, MemoryInbox, MemoryKv, MemoryStats, PluginConfigurable, RejectedTokens, Rendered, Renderer, ReplyTransport, SchedulerRenderer, StatsDelta, StatsRecorder, }`
 - `pub use aurorix_core::{RoleRequired, Scene, Target}`
 - `pub use aurorix_gateway::{ EventSink, Frame, FrameIo, GatewayClient, GatewayState, ProtocolEvent, TokenSource, Transport, WebSocketTransport, }`
 - `pub use aurorix_log::{Level, Logger, Options}`
 - `pub use aurorix_plugin::{ AccessBook, CommandRegistry, CommandSpec, Incoming, Outgoing, ReplyKind, ReplySink, Router, Stage, }`
 - `pub use aurorix_render::{RenderError, RenderScheduler, SchedulerConfig}`
-- `pub use images::{current_target, with_target, HostImageStore}`
+- `pub use images::{build_host, current_target, with_target, HostImageStore, HostReload}`
 - `pub use interaction::{InteractionEvent, INTERACTION_TYPE_BUTTON}`
 - `pub use webhook::{ensure_webhook_intents, webhook_events, WebhookIngress, WEBHOOK_MODE_LABEL}`
 
@@ -248,6 +303,12 @@
   - `pub fn release(&self)`
 - `pub fn holder_pid(path: impl AsRef<Path>) -> Option<u32>`
 - `pub fn process_alive(pid: u32) -> bool`
+
+## `src/media.rs`
+
+- `pub fn media_kind(file_type: i32) -> Option<MediaKind>`
+- `pub fn media_name(file_type: i32, media: &Media) -> String`
+- `pub fn upload_for(file_type: i32, media: &Media) -> Result<MediaUpload, ApiError>`
 
 ## `src/notice.rs`
 
@@ -305,11 +366,25 @@
 - `pub struct PipelineDeps`
 - `impl PipelineDeps`
   - `pub fn new( …`
+  - `pub fn with_settings(mut self, settings: Arc<LiveSettings>) -> Self`
+  - `pub fn with_callbacks(mut self, callbacks: Arc<CallbackBook>) -> Self`
+- `pub struct ClaimedAnchor`
+- `pub struct AnchorWiring`
+- `impl AnchorWiring`
+  - `pub fn memory() -> Self`
+  - `pub fn with_batcher(pool: Arc<AnchorPool>, batcher: Arc<aurorix_db::AnchorBatcher>) -> Self`
+  - `pub fn pool(&self) -> &Arc<AnchorPool>`
+  - `pub fn record(&self, record: AnchorRecord)`
 - `pub struct Pipeline`
 - `impl Pipeline`
   - `pub fn new(deps: PipelineDeps) -> Arc<Self>`
+  - `pub fn config(&self) -> Arc<BotConfig>`
+  - `pub fn settings(&self) -> Arc<LiveSettings>`
   - `pub fn sender_for(&self, message: &MessageEvent) -> Option<InvocationSender>`
-  - `pub fn config(&self) -> &Arc<BotConfig>`
+  - `pub fn remember_anchor(&self, scene: Scene, target: &Target, anchor: Anchor)`
+  - `pub fn claim_anchor(&self, scene: Scene, target: &Target) -> Option<ClaimedAnchor>`
+  - `pub fn anchor_pool(&self) -> &Arc<AnchorPool>`
+  - `pub fn retain_anchors(&self) -> usize`
   - `pub fn router(&self) -> &Arc<Router>`
   - `pub fn transport(&self) -> &Arc<dyn ReplyTransport>`
   - `pub fn logger(&self) -> &Arc<Logger>`
@@ -320,14 +395,18 @@
   - `pub fn has_kv(&self) -> bool`
   - `pub fn footers(&self) -> Option<&Arc<FooterHub>>`
   - `pub fn has_footers(&self) -> bool`
+  - `pub fn callbacks(&self) -> &CallbackBook`
+  - `pub fn has_callbacks(&self) -> bool`
   - `pub fn has_renderer(&self) -> bool`
   - `pub fn maintenance(&self) -> Option<String>`
   - `pub fn set_maintenance(&self, text: Option<String>)`
+- `impl Mode`
 - `pub struct PushReport`
 - `impl PushReport`
 - `pub fn reply_kind_title(kind: ReplyKind) -> &'static str`
 - `pub fn classify_send_error(error: &ApiError) -> (&'static str, Level)`
 - `pub fn scene_label(scene: Scene) -> &'static str`
+- `pub fn now_secs() -> i64`
 
 ## `src/plugin_config.rs`
 
@@ -344,6 +423,24 @@
   - `pub fn save(&self, plugin_id: &str, values: BTreeMap<String, Value>) -> Result<(), String>`
   - `pub fn apply_all(&self) -> Vec<String>`
 
+## `src/pool.rs`
+
+- `pub const POOL_MAX: usize = 256`
+- `pub const POOL_QUEUE: usize = 1024`
+- `pub const POOL_TIMEOUT: Duration = Duration::from_secs(30)`
+- `pub fn limits() -> (usize, usize)`
+- `pub fn limits_for(tier: HardwareTier) -> (usize, usize)`
+- `pub struct WorkPool`
+- `impl WorkPool`
+  - `pub fn new(max: usize, queue: usize, timeout: Duration, logger: Arc<Logger>) -> Arc<Self>`
+  - `pub fn from_hardware(logger: Arc<Logger>) -> Arc<Self>`
+  - `pub fn max(&self) -> usize`
+  - `pub fn queue(&self) -> usize`
+  - `pub fn timeout(&self) -> Duration`
+  - `pub fn running(&self) -> usize`
+  - `pub fn in_flight(&self) -> usize`
+  - `pub fn timeouts(&self) -> u64`
+
 ## `src/ports.rs`
 
 - `pub const IMAGE_UPLOAD_UNSUPPORTED: &str = "当前发送通道未实现图片上传, 渲染图发不出去"`
@@ -353,6 +450,8 @@
   - `pub fn transport(&self) -> &Arc<dyn ReplyTransport>`
 - `pub trait ReplyTransport: Send + Sync`
 - `pub const IMAGE_BYTES_UNSUPPORTED: &str = "该传输不支持频道图片字节直传"`
+- `pub const IMAGE_URL_UNSUPPORTED: &str = "该传输不支持频道图片 URL 直发"`
+- `pub const MEDIA_UPLOAD_UNSUPPORTED: &str = "该传输不支持媒体上传"`
 - `pub struct ApiTokens`
 - `impl ApiTokens`
   - `pub fn new(api: Arc<BotApi>) -> Self`
@@ -376,6 +475,11 @@
   - `pub fn is_empty(&self) -> bool`
   - `pub fn push(&mut self, message: InboxMessage)`
 - `pub trait InboxArchive: Send + Sync`
+- `pub struct DbInbox`
+- `impl DbInbox`
+  - `pub fn new(store: Arc<InboxStore>, batcher: Arc<InboxBatcher>) -> Self`
+  - `pub fn batcher(&self) -> &Arc<InboxBatcher>`
+  - `pub fn store(&self) -> &Arc<InboxStore>`
 - `pub struct MemoryInbox`
 - `impl MemoryInbox`
   - `pub fn new() -> Self`
@@ -386,7 +490,8 @@
 - `pub trait StatsRecorder: Send + Sync`
 - `pub struct DbStats`
 - `impl DbStats`
-  - `pub fn new(store: Arc<StatsStore>) -> Self`
+  - `pub fn new(store: Arc<StatsStore>, batcher: Arc<StatsBatcher>) -> Self`
+  - `pub fn batcher(&self) -> &Arc<StatsBatcher>`
 - `pub struct MemoryStats`
 - `impl MemoryStats`
   - `pub fn new() -> Self`
@@ -408,6 +513,8 @@
 - `pub struct SchedulerRenderer`
 - `impl SchedulerRenderer`
   - `pub fn new(scheduler: Arc<RenderScheduler>) -> Self`
+  - `pub fn with_contexts(mut self, contexts: BTreeMap<String, Arc<RenderContext>>) -> Self`
+  - `pub fn with_fallback_context(mut self, context: Arc<RenderContext>) -> Self`
   - `pub fn with_size(mut self, width: i32, font_size: u32) -> Self`
   - `pub fn scheduler(&self) -> &Arc<RenderScheduler>`
 - `pub trait PluginConfigurable: Send + Sync`

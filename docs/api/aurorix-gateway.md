@@ -36,6 +36,7 @@
 - `impl GatewayClient`
   - `pub fn new( …`
   - `pub fn with_transport( …`
+  - `pub fn with_source(mut self, source: Arc<dyn GatewaySource>) -> Self`
   - `pub fn with_logger(mut self, logger: Arc<Logger>) -> Self`
   - `pub fn info(&self, message: &str)`
   - `pub fn warn(&self, message: &str)`
@@ -47,6 +48,7 @@
   - `pub fn is_shutdown(&self) -> bool`
   - `pub fn session_id(&self) -> Option<String>`
   - `pub fn seq(&self) -> i64`
+  - `pub fn shard(&self) -> [u32; 2]`
   - `pub fn ready_count(&self) -> u64`
   - `pub fn start(self: &Arc<Self>)`
 - `impl HeartbeatHandle`
@@ -142,7 +144,7 @@
 - `pub use frame::{ auth_token, heartbeat_frame, heartbeat_interval_ms, identify_frame, parse_hello, parse_ready, parse_resumed_session, resume_frame, ProtocolEvent, ReadyInfo, HEARTBEAT_CEILING_MS, OP_CALLBACK_VALIDATE, OP_DISPATCH, OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION, OP_RECONNECT, OP_RESUME, TOKEN_PREFIX, }`
 - `pub use intents::{ bits_for_names, bits_for_set, ensure_protocol, intent_bit, requires_websocket, unknown_names, Protocol, DEFAULT_INTENT_BITS, EVENT_INTENTS, GUILD_INTENT_BITS, INTENT_EVENTS, }`
 - `pub use sink::BroadcastSink`
-- `pub use source::{fixed_headers, BoxFuture, EventSink, StaticTokenSource, TokenSource}`
+- `pub use source::{ fixed_headers, BoxFuture, EventSink, GatewayEndpoint, GatewaySource, StaticTokenSource, TokenSource, }`
 - `pub use state::{GatewayState, GatewayStats}`
 - `pub use transport::{ConnectRequest, Frame, FrameIo, Transport, WebSocketTransport}`
 - `pub use webhook::{ callback_signature, ensure_webhook_compatible, raw_timestamp, signing_key, signing_seed, verify_signature, verifying_key, webhook_router, WebhookConfig, WebhookOutcome, WebhookProcessor, WebhookReply, SIGNATURE_HEADER, TIMESTAMP_HEADER, WEBHOOK_PATH, }`
@@ -166,6 +168,11 @@
   - `pub fn new(token: impl Into<String>) -> Self`
   - `pub fn invalidations(&self) -> u64`
   - `pub fn set(&self, token: impl Into<String>)`
+- `pub struct GatewayEndpoint`
+- `impl GatewayEndpoint`
+  - `pub fn new(url: impl Into<String>, shards: u32) -> Self`
+  - `pub fn shard(&self) -> [u32; 2]`
+- `pub trait GatewaySource: Send + Sync`
 - `pub fn fixed_headers(app_id: &str) -> Vec<(String, String)>`
 
 ## `src/state.rs`

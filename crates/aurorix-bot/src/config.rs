@@ -69,13 +69,6 @@ pub struct BotConfig {
     pub footer_buttons_dm: Option<Vec<String>>,
 }
 
-/// LiveSettings 是"运行期那份配置": 启动时装一份, 热重载保存后**整份替换**。
-///
-/// 为什么必须有一份共享的活配置: 以前每个组件在启动时各自抓一个 `Arc<BotConfig>` 揣着 ——
-/// 页脚按钮的取数闭包、键盘缺省字号的闭包、pipeline 的欢迎/退群文案, 全都是**启动那一刻**的
-/// 快照。于是控制台里标了"保存即生效"的项, 保存之后组件读到的还是旧值, 看起来就是"没反应"。
-/// 现在只有这一处是真相: 读配置的地方拿 `snapshot()`(整份当前值) 或 `with()`(短读),
-/// 保存路径调 `replace()`。
 #[derive(Debug)]
 pub struct LiveSettings {
     current: RwLock<Arc<BotConfig>>,

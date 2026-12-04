@@ -234,8 +234,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if panel_sync {
         builder = builder.with_panel_remote(Arc::new(ApiPanelRemote::new(Arc::clone(&api))));
     }
-    // retry_when 是热重载项, 但它的宿主是 HTTP 客户端(不在 bot crate 里): 控制台保存后由这个
-    // 回调把新码表推进去。启动时那一份已经在上面 set 过了, 这里管的是之后的每一次保存。
     let live_api = Arc::clone(&api);
     builder = builder.with_live_hook(Arc::new(move |config: &BotConfig| {
         live_api.set_retry_when(&config.retry_when);

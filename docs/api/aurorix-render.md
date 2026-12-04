@@ -5,6 +5,9 @@
 ## `src/asset.rs`
 
 - `pub trait AssetLoader: Send + Sync`
+- `pub struct ChainedAssets`
+- `impl ChainedAssets`
+  - `pub fn new(loaders: Vec<std::sync::Arc<dyn AssetLoader>>) -> Self`
 
 ## `src/backend.rs`
 
@@ -81,6 +84,28 @@
   - `pub fn stats(&self) -> CacheStats`
 - `pub fn content_key(bytes: &[u8]) -> String`
 
+## `src/card_cache.rs`
+
+- `impl Cache`
+- `pub fn hits() -> u64`
+- `pub fn misses() -> u64`
+- `pub fn renders() -> u64`
+- `pub fn budget_bytes() -> usize`
+- `pub fn used_bytes() -> usize`
+- `pub fn entries() -> usize`
+- `pub fn inflight_entries() -> usize`
+- `pub fn clear()`
+- `pub fn trim_to(target: usize) -> (usize, u64)`
+- `pub fn purge() -> (usize, u64)`
+- `pub fn peek(key: u64) -> Option<Bytes>`
+- `pub fn store(key: u64, bytes: Bytes)`
+
+## `src/codec/turbojpeg.rs`
+
+- `pub const TJPF_RGBX: c_int = 2`
+- `pub const TJPF_BGRX: c_int = 3`
+- `pub fn encode( …`
+
 ## `src/codec.rs`
 
 - `pub const DEFAULT_QUALITY: u8 = 85`
@@ -91,9 +116,13 @@
   - `pub fn with_lossless(mut self, lossless: bool) -> Self`
   - `pub fn with_webp_method(mut self, method: u8) -> Self`
   - `pub fn with_jpeg_progressive(mut self, progressive: bool) -> Self`
+  - `pub fn with_chroma444(mut self, chroma444: bool) -> Self`
   - `pub fn from_request(request: &RenderRequest) -> Self`
   - `pub fn validate(&self) -> Result<(), RenderError>`
   - `pub fn effective_webp_method(&self) -> u8`
+- `pub struct RenderedImage`
+- `impl RenderedImage`
+  - `pub fn mime(&self) -> &'static str`
 - `pub enum RenderQuality`
 - `impl RenderQuality`
   - `pub const MAX_QUALITY: u8 = 100`
@@ -105,6 +134,9 @@
 - `pub fn default_webp_method(quality: u8) -> u8`
 - `pub fn encode_surface( …`
 - `pub fn encode_rgba( …`
+- `pub fn encode_rgba_mut( …`
+- `pub fn encode_rgba_image( …`
+- `pub fn encode_rgba_image_mut( …`
 - `pub fn skia_format(format: RenderFormat) -> EncodedImageFormat`
 
 ## `src/context.rs`
@@ -130,6 +162,7 @@
   - `pub fn has_registered_family(&self, family: &str) -> bool`
   - `pub fn fallback_chain(&self, family: &str, bold: bool) -> Vec<Arc<SharedTypeface>>`
 - `pub struct RenderContext`
+- `pub type LayoutKey = (String, u32, bool)`
 - `impl RenderContext`
   - `pub fn new(backend: BackendHandle, font_capacity: usize, texture_capacity: u64) -> Arc<Self>`
   - `pub fn pressure(&self) -> MemoryPressure`
@@ -138,12 +171,15 @@
   - `pub fn fonts(&self) -> &FontBook`
   - `pub fn textures(&self) -> &TextureCache`
   - `pub fn text_blobs(&self) -> &TextBlobCache`
+  - `pub fn layouts(&self) -> &DashMap<LayoutKey, Arc<crate::kit::TextLayout>>`
   - `pub fn draw<F>(&self, request: RenderRequest, painter: F) -> Result<Bytes, RenderError>`
+  - `pub fn draw_image<F>( …`
   - `pub fn with_asset_loader(self: &Arc<Self>, loader: Arc<dyn AssetLoader>) -> Arc<Self>`
   - `pub fn assets(&self) -> Option<&Arc<dyn AssetLoader>>`
   - `pub fn has_asset_loader(&self) -> bool`
   - `pub fn asset(&self, key: &str) -> Result<Arc<Texture>, RenderError>`
   - `pub fn draw_with_options<F>( …`
+  - `pub fn draw_with_options_image<F>( …`
   - `pub fn draw_text( …`
   - `pub fn measure_text(&self, text: &str, style: &TextStyle) -> Result<f32, RenderError>`
 
@@ -166,12 +202,13 @@
   - `pub fn to_skia(self) -> EncodedImageFormat`
 - `pub struct RenderRequest`
 - `impl RenderRequest`
-  - `pub const DEFAULT_QUALITY: u8 = 90`
+  - `pub const DEFAULT_QUALITY: u8 = 85`
   - `pub const MIN_SCALE: f32 = 1.0`
   - `pub const MAX_SCALE: f32 = 4.0`
   - `pub fn new(width: i32, height: i32) -> Self`
   - `pub fn with_format(mut self, format: RenderFormat) -> Self`
   - `pub fn with_quality(mut self, quality: u8) -> Self`
+  - `pub fn with_chroma444(mut self, chroma444: bool) -> Self`
   - `pub fn with_background(mut self, background: Color) -> Self`
   - `pub fn with_scale(mut self, scale: f32) -> Self`
   - `pub fn clamp_scale(scale: f32) -> f32`
@@ -187,6 +224,9 @@
 - `pub struct TextStyle`
 - `impl TextStyle`
   - `pub fn new(family: impl Into<String>, size: u32) -> Self`
+  - `pub fn with_fallback(mut self, family: impl Into<String>) -> Self`
+  - `pub fn with_fallbacks<I, S>(mut self, families: I) -> Self`
+  - `pub fn families(&self) -> Vec<String>`
   - `pub fn bold(&self) -> bool`
   - `pub fn with_bold(mut self, bold: bool) -> Self`
   - `pub fn with_weight(mut self, weight: FontWeight) -> Self`
@@ -205,6 +245,8 @@
 ## `src/error.rs`
 
 - `pub enum RenderError`
+- `impl RenderError`
+  - `pub fn retryable(&self) -> bool`
 - `impl RenderError`
   - `pub fn enqueue_full(capacity: usize) -> Self`
   - `pub fn encode(message: impl Into<String>) -> Self`
@@ -361,6 +403,11 @@
 - `pub fn sampling_cubic() -> SamplingOptions`
 - `pub fn sampling_linear() -> SamplingOptions`
 - `pub fn sampling_nearest() -> SamplingOptions`
+- `pub fn sampling_for(source: (f32, f32), dst: Rect) -> SamplingOptions`
+- `pub fn scaled_cache_len() -> usize`
+- `impl ScaledStore`
+- `pub fn scaled_bytes() -> u64`
+- `pub fn trim_scaled_to(target_bytes: u64) -> (usize, u64)`
 - `pub struct TextLayout`
 - `impl TextLayout`
   - `pub fn primary_font(&self) -> &Font`
@@ -374,6 +421,7 @@
   - `pub fn sampling(&self) -> SamplingOptions`
   - `pub fn canvas(&self) -> &'a Canvas`
   - `pub fn fonts(&self) -> &'a FontBook`
+  - `pub fn context(&self) -> &'a RenderContext`
   - `pub fn textures(&self) -> &'a TextureCache`
   - `pub fn asset(&self, key: &str) -> Result<Arc<Texture>, RenderError>`
   - `pub fn chain(&self) -> &FontChain`
@@ -381,6 +429,7 @@
   - `pub fn draw_image_fit( …`
   - `pub fn draw_round_image( …`
   - `pub fn layer<R>( …`
+  - `pub fn layer_scaled<R>( …`
   - `pub fn blur_layer<R>(&self, sigma: f32, content: impl FnOnce(&Self) -> R) -> R`
   - `pub fn blur_layer_in<R>( …`
   - `pub fn drop_shadow<R>( …`
@@ -396,8 +445,10 @@
   - `pub fn rounded_image_with_sampling( …`
   - `pub fn image_rect(&self, image: &Image, rect: Rect) -> &'a Canvas`
   - `pub fn image_rect_with_sampling( …`
+  - `pub fn image_rect_src(&self, image: &Image, source: Rect, rect: Rect) -> &'a Canvas`
   - `pub fn cover_image(&self, image: &Image, rect: Rect) -> &'a Canvas`
   - `pub fn cover_image_with_sampling( …`
+  - `pub fn cover_blurred(&self, image: &Image, rect: Rect, sigma: f32) -> &'a Canvas`
   - `pub fn draw_asset(&self, key: &str, rect: Rect, radius: f32) -> Result<(), RenderError>`
   - `pub fn draw_asset_cover(&self, key: &str, rect: Rect, radius: f32) -> Result<(), RenderError>`
   - `pub fn fill_rects_batch(&self, rects: &[Rect], color: Color) -> &'a Canvas`
@@ -405,7 +456,7 @@
   - `pub fn draw_sprites_batch(&self, image: &Image, sprites: &[Sprite]) -> &'a Canvas`
   - `pub fn draw_texts_batch( …`
   - `pub fn text_blob_cache(&self) -> &'a TextBlobCache`
-  - `pub fn text_layout(&self, style: &TextStyle) -> Result<TextLayout, RenderError>`
+  - `pub fn text_layout(&self, style: &TextStyle) -> Result<Arc<TextLayout>, RenderError>`
   - `pub fn measure(&self, text: &str, style: &TextStyle) -> Result<TextMetrics, RenderError>`
   - `pub fn draw_text( …`
   - `pub fn truncate_with_ellipsis(&self, text: &str, style: &TextStyle, max_width: f32) -> String`
@@ -435,23 +486,24 @@
 
 ## `src/lib.rs`
 
-- `pub use asset::AssetLoader`
+- `pub use asset::{AssetLoader, ChainedAssets}`
 - `pub use backend::{ BackendCapabilities, BackendHandle, PlaceholderBackend, RenderBackend, SkiaBackend, }`
 - `pub use batch::{PlacedText, Sprite, TextBlobCache, TextBlobKey, TextBlobStats}`
 - `pub use cache::{content_key, CacheStats, Texture, TextureCache}`
-- `pub use codec::{default_webp_method, encode_rgba, encode_surface, EncodeOptions, RenderQuality}`
+- `pub use codec::{ default_webp_method, encode_rgba, encode_rgba_image, encode_surface, EncodeOptions, RenderQuality, RenderedImage, }`
 - `pub use context::{FontBook, FontHandle, RenderContext}`
 - `pub use draw::{ crisp_font, draw_text, fill, fill_rect, measure_text, text_paint, Color, FontWeight, RenderFormat, RenderRequest, TextAlign, TextStyle, }`
 - `pub use error::{RenderError, RenderResult}`
 - `pub use fonts::{ clear_font_families, collection_alias, collection_face_count, collection_face_index, collection_header, data_font_manager, font_container, font_face, font_family_bytes, font_family_count, font_family_names, has_font_family, normalize_family, register_font_collection, register_font_family, FontContainer, FontFace, COLLECTION_FACE_LIMIT, }`
 - `pub use gpu::{ decode_version, fallback_count, hardware_accelerated, note_failure, probe, probe_with, reset_failure, runtime_state, GpuDeviceKind, GpuInfo, GpuMode, GpuRuntimeState, GpuSupport, GPU_ENV, GPU_FEATURE_ENABLED, }`
 - `pub use handle::{SharedFontMgr, SharedImage, SharedTypeface}`
-- `pub use kit::{ contain_destination_rect, cover_source_rect, default_sampling, sampling_crisp, sampling_cubic, sampling_linear, sampling_nearest, solid_paint, Border, CanvasKit, FitMode, FontChain, Gradient, GradientStop, ImageSource, LinearGradient, Padding, RadialGradient, TextLayout, TextMetrics, TEXT_BLOB_MAX_BYTES, }`
+- `pub use kit::{ contain_destination_rect, cover_source_rect, default_sampling, sampling_crisp, sampling_cubic, sampling_for, sampling_linear, sampling_nearest, solid_paint, Border, CanvasKit, FitMode, FontChain, Gradient, GradientStop, ImageSource, LinearGradient, Padding, RadialGradient, TextLayout, TextMetrics, TEXT_BLOB_MAX_BYTES, }`
 - `pub use layer::RecordedLayer`
 - `pub use memory::{ after_render, before_render, emergency_reclaim, pressure, reclaim, ReclaimReport, }`
 - `pub use plan::{ current_plan, detect_plan, detect_pool_config, detect_scheduler_config, detect_workers, surface_cache_budget, RendererPlan, }`
 - `pub use pool::{ is_pool_worker, reset_surface_reuse_stats, surface_reuse_stats, thread_reuse_stats, PoolJob, PoolStats, PoolTicket, RenderPool, RenderPoolConfig, SurfaceReuseStats, }`
 - `pub use scheduler::{RenderHandle, RenderScheduler, SchedulerConfig, SchedulerMetrics}`
+- `pub use settings::{ apply_settings, current_settings, effective_concurrency, effective_format, effective_queue, render_budget_bytes, render_budget_mb, render_concurrency, render_queue, set_render_budget_mb, set_render_concurrency, set_render_queue, set_webp_enabled, webp_enabled, RenderSettings, }`
 - `pub use skia_safe`
 - `pub use task::{RenderJob, RenderOutput, RenderPriority, RenderTask, RenderTicket}`
 - `pub use webp`
@@ -460,48 +512,73 @@
 
 - `pub const PURGE_EVERY: u64 = 8`
 - `pub const RECLAIM_EVERY: u64 = 64`
+- `pub const TARGET_FULL_PERMILLE: u64 = 1000`
+- `pub const TARGET_EASED_PERMILLE: u64 = 500`
+- `pub const TARGET_EMERGENCY_PERMILLE: u64 = 250`
+- `pub const PERMILLE: u64 = 1000`
 - `pub struct ReclaimReport`
 - `impl ReclaimReport`
   - `pub fn total(self) -> usize`
+  - `pub fn bytes(self) -> u64`
+  - `pub fn absorbed(&self) -> bool`
 - `pub fn configure_caches()`
 - `pub fn register_texture_cache(cache: &Arc<TextureCache>)`
 - `pub fn register_text_blob_cache(cache: &Arc<TextBlobCache>)`
 - `pub fn purge_textures() -> usize`
 - `pub fn purge_text_blobs() -> usize`
-- `pub fn reclaim() -> usize`
+- `pub struct ActiveRender`
+- `pub fn enter_render() -> ActiveRender`
+- `pub fn active_renders() -> usize`
+- `pub fn should_purge_textures(active: usize, pressure: MemoryPressure) -> bool`
+- `pub fn purge_textures_if_idle(pressure: MemoryPressure) -> usize`
 - `pub fn purge_caches()`
 - `pub fn trim_memory() -> bool`
 - `pub fn pressure() -> MemoryPressure`
+- `pub fn target_bytes(nominal: u64, permille: u64) -> u64`
+- `pub fn trim(permille: u64) -> ReclaimReport`
+- `pub fn reclaim() -> ReclaimReport`
 - `pub fn emergency_reclaim() -> ReclaimReport`
 - `pub fn before_render() -> MemoryPressure`
 - `pub fn after_render()`
 - `pub fn renders() -> u64`
-- `pub fn surface_epoch() -> u64`
-- `pub fn bump_surface_epoch() -> u64`
 - `pub fn surface_cache_limit() -> usize`
+- `pub fn surface_pool_bytes() -> u64`
+- `pub fn card_cache_bytes() -> u64`
+- `pub fn scaled_cache_bytes() -> u64`
+- `pub fn resident_mib() -> u64`
 - `pub fn font_cache_limit() -> usize`
 - `pub fn resource_cache_limit() -> usize`
 - `pub fn text_blob_capacity() -> usize`
 
 ## `src/plan.rs`
 
-- `pub const MIN_WORKERS: usize = 2`
-- `pub const MAX_WORKERS: usize = 8`
+- `pub const MAX_WORKERS: usize = 32`
+- `pub const MIN_WORKERS: usize = 1`
 - `pub const QUEUE_PER_WORKER: usize = 64`
-- `pub const WORKER_MEMORY_BUDGET: u64 = 16 * 1024 * 1024`
-- `pub const MEMORY_DIVISOR: u64 = 24`
-- `pub const MIN_MEMORY_BUDGET: u64 = 64 * 1024 * 1024`
-- `pub const MAX_MEMORY_BUDGET: u64 = 512 * 1024 * 1024`
 - `pub const DEFAULT_TASK_TIMEOUT_SECS: u64 = 30`
-- `pub const FALLBACK_MEMORY_BYTES: u64 = 4 * 1024 * 1024 * 1024`
+- `pub const FALLBACK_MEMORY_BYTES: u64 = 2 * GIB_BYTES`
+- `pub const IN_FLIGHT_PER_WORKER_BYTES: u64 = 48 << 20`
+- `pub const SURFACE_SHARE: u64 = 25`
+- `pub const TEXTURE_SHARE: u64 = 35`
+- `pub const CARD_SHARE: u64 = 15`
+- `pub const SCALED_SHARE: u64 = 15`
+- `pub const SKIA_SHARE: u64 = 10`
+- `pub const CACHE_SHARE_TOTAL: u64 =`
+- `pub const CACHE_POOL_LIMIT_PERCENT: u64 = CACHE_POOL_PERCENT`
+- `pub fn cache_pool_bytes(mem_bytes: u64) -> u64`
+- `pub fn in_flight_bytes(mem_bytes: u64, workers: usize) -> u64`
+- `pub fn cache_remainder_bytes(mem_bytes: u64, workers: usize) -> u64`
+- `pub fn share_of(rest_bytes: u64, share: u64) -> u64`
 - `pub struct RendererPlan`
 - `impl RendererPlan`
   - `pub fn threads(&self) -> usize`
   - `pub fn queue_capacity(&self) -> usize`
   - `pub fn memory_budget(&self) -> u64`
+  - `pub fn texture_bytes(&self) -> u64`
+  - `pub fn cache_bytes(&self) -> u64`
+  - `pub fn within_soft_limit(&self, mem_bytes: u64) -> bool`
 - `pub fn reserved_cpus(cpus: usize) -> usize`
 - `pub fn detect_workers(cpus: usize) -> usize`
-- `pub fn detect_memory_budget(mem_bytes: u64) -> u64`
 - `pub fn detect_affordable_workers(mem_bytes: u64) -> usize`
 - `pub fn detect_worker_count(cpus: usize, mem_bytes: u64) -> usize`
 - `pub fn detect_queue_capacity(workers: usize) -> usize`
@@ -513,6 +590,14 @@
 - `pub fn parse_meminfo_total(meminfo: &str) -> Option<u64>`
 - `pub fn current_plan() -> RendererPlan`
 - `pub fn surface_cache_budget() -> u64`
+- `pub fn card_budget() -> u64`
+- `pub fn scaled_budget() -> u64`
+- `pub fn skia_budget() -> u64`
+- `pub fn in_flight_budget() -> u64`
+- `pub fn texture_budget() -> u64`
+- `pub fn concurrency_capacity() -> usize`
+- `pub fn live_scaled(nominal: u64) -> u64`
+- `pub fn budget_scale_permille() -> u64`
 
 ## `src/pool.rs`
 
@@ -529,8 +614,14 @@
   - `pub fn hit_rate(&self) -> f32`
 - `pub fn surface_reuse_stats() -> SurfaceReuseStats`
 - `pub fn reset_surface_reuse_stats()`
-- `impl BufferSlot`
-- `impl SurfaceCache`
+- `impl SurfacePool`
+- `pub struct SurfaceLease`
+- `impl SurfaceLease`
+  - `pub fn pixels(&mut self, need: usize) -> &mut [u8]`
+  - `pub fn capacity_bytes(&self) -> u64`
+- `pub fn acquire_surface(width: i32, height: i32, need: usize) -> SurfaceLease`
+- `pub fn trim_surfaces(target: u64) -> (usize, u64)`
+- `pub fn surface_pool_bytes() -> u64`
 - `pub fn thread_reuse_stats() -> SurfaceReuseStats`
 - `pub fn is_pool_worker() -> bool`
 - `pub fn with_surface<R>( …`
@@ -570,11 +661,38 @@
   - `pub fn context(&self) -> &Arc<RenderContext>`
   - `pub fn pool(&self) -> &Arc<RenderPool>`
   - `pub fn config(&self) -> &SchedulerConfig`
+  - `pub fn workers(&self) -> usize`
   - `pub fn is_closed(&self) -> bool`
 - `pub struct RenderHandle`
 - `impl RenderHandle`
   - `pub fn ticket(&self) -> u64`
   - `pub fn ticket_slot(&self) -> RenderTicket`
+
+## `src/settings.rs`
+
+- `pub const MIN_RENDER_BUDGET_MB: u64 = 8`
+- `pub const MAX_RENDER_BUDGET_MB: u64 = 4096`
+- `pub const MIN_RENDER_CONCURRENCY: usize = 1`
+- `pub const MAX_RENDER_CONCURRENCY: usize = 64`
+- `pub const MIN_RENDER_QUEUE: usize = 1`
+- `pub const MAX_RENDER_QUEUE: usize = 4096`
+- `pub struct RenderSettings`
+- `impl RenderSettings`
+  - `pub fn sanitized(self) -> Self`
+- `pub fn current_settings() -> RenderSettings`
+- `pub fn apply_settings(settings: RenderSettings)`
+- `pub fn webp_enabled() -> bool`
+- `pub fn set_webp_enabled(enabled: bool)`
+- `pub fn render_budget_mb() -> u64`
+- `pub fn set_render_budget_mb(megabytes: u64)`
+- `pub fn render_budget_bytes() -> Option<u64>`
+- `pub fn render_concurrency() -> usize`
+- `pub fn set_render_concurrency(workers: usize)`
+- `pub fn effective_concurrency(default_workers: usize) -> usize`
+- `pub fn render_queue() -> usize`
+- `pub fn set_render_queue(depth: usize)`
+- `pub fn effective_queue(default_depth: usize) -> usize`
+- `pub fn effective_format(format: RenderFormat) -> RenderFormat`
 
 ## `src/task.rs`
 

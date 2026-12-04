@@ -31,6 +31,18 @@
 
 - `pub fn escape_html(input: &str) -> String`
 
+## `src/image.rs`
+
+- `pub const IMAGE_FUNC: &str = "image"`
+- `pub const IMAGE_AUTO: u32 = 0`
+- `pub const IMAGE_ALT: &str = "图片"`
+- `pub struct ImageCall`
+- `pub fn is_image_call(tag: &str) -> bool`
+- `pub fn parse_image_call(tag: &str) -> TemplateResult<ImageCall>`
+- `pub fn render_image(tag: &str, _flat: &FlatArgs) -> TemplateResult<String>`
+- `pub fn image_markdown(url: &str, width: u32, height: u32) -> String`
+- `pub fn escape_link_destination(url: &str) -> String`
+
 ## `src/inline.rs`
 
 - `pub const INLINE_COMMAND_FUNC: &str = "inline"`
@@ -56,6 +68,7 @@
 - `pub use engine::{fill, process_each, process_template, ProcessedTemplate}`
 - `pub use error::{TemplateError, TemplateResult}`
 - `pub use html::escape_html`
+- `pub use image::{image_markdown, is_image_call, parse_image_call, render_image, ImageCall, IMAGE_ALT, IMAGE_AUTO, IMAGE_FUNC}`
 - `pub use inline::{ build_inline_command, inline_truthy, is_inline_call, render_inline_command, INLINE_TEXT_LIMIT, }`
 - `pub use overrides::{ Overrides, ReloadHandle, DEFAULT_OVERRIDE_DIR, DEFAULT_RELOAD_SECONDS, GLOBAL_NAMESPACE, }`
 - `pub use qqcard::{card_styles, is_qqcard_call, render_qq_card}`

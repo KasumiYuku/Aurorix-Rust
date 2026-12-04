@@ -19,8 +19,16 @@
 - `pub const LOG_SUFFIX: &str = ".log"`
 - `pub const DATE_PATTERN: &str = "%Y-%m-%d"`
 - `pub const DATE_LEN: usize = 10`
+- `pub const DAY_CONFIRM_INTERVAL: Duration = Duration::from_millis(250)`
 - `pub trait Clock: Send + Sync`
 - `pub struct SystemClock`
+- `pub struct DayCache`
+- `impl DayCache`
+  - `pub fn new(clock: Arc<dyn Clock>, interval: Duration) -> Self`
+  - `pub fn today(&self) -> NaiveDate`
+  - `pub fn refresh(&self) -> NaiveDate`
+  - `pub fn interval(&self) -> Duration`
+  - `pub fn clock(&self) -> &Arc<dyn Clock>`
 - `pub struct FileOptions`
 - `impl FileOptions`
   - `pub fn new(dir: impl Into<PathBuf>) -> Self`
@@ -35,9 +43,12 @@
 - `impl FileSink`
   - `pub fn open(options: FileOptions) -> Result<Self, LogError>`
   - `pub fn open_with(options: FileOptions, clock: Arc<dyn Clock>) -> Result<Self, LogError>`
+  - `pub fn open_with_day_cache( …`
   - `pub fn options(&self) -> &FileOptions`
   - `pub fn clock(&self) -> &Arc<dyn Clock>`
+  - `pub fn day_cache(&self) -> &DayCache`
   - `pub fn write(&self, record: &LogRecord) -> Result<(), LogError>`
+  - `pub fn write_batch(&self, records: &[LogRecord]) -> Result<(), LogError>`
   - `pub fn flush(&self) -> Result<(), LogError>`
   - `pub fn current_paths(&self) -> (PathBuf, PathBuf)`
   - `pub fn current_day(&self) -> Option<NaiveDate>`
@@ -86,11 +97,11 @@
 
 - `pub use context::{extract_context, CONTEXT_PATTERN}`
 - `pub use error::LogError`
-- `pub use file::{ Clock, FileOptions, FileSink, FileSinkStats, SystemClock, DATE_PATTERN, DEFAULT_ERROR_PREFIX, DEFAULT_FILE_PREFIX, DEFAULT_RETENTION_DAYS, LOG_SUFFIX, }`
+- `pub use file::{ Clock, DayCache, FileOptions, FileSink, FileSinkStats, SystemClock, DATE_PATTERN, DAY_CONFIRM_INTERVAL, DEFAULT_ERROR_PREFIX, DEFAULT_FILE_PREFIX, DEFAULT_RETENTION_DAYS, LOG_SUFFIX, }`
 - `pub use format::{ format_timestamp, level_cell, scene_cell, ColorMode, FormatOptions, ANSI_RESET, ANSI_REVERSE, LEVEL_WIDTH, NO_COLOR_ENV, SEPARATOR, SLOW_MARK, TIMESTAMP_FORMAT, }`
 - `pub use level::{Level, LEVELS}`
 - `pub use logger::{ current_trace, global, init, module, query, recent, set_level, set_level_text, stats, subscribe, summary, with_trace, Logger, ModuleHandle, Options, SUBSCRIBER_CAPACITY, }`
-- `pub use record::{truncate_message, LogRecord, DURATION_BYTES, MAX_MESSAGE_BYTES, TRUNCATION_MARK}`
+- `pub use record::{ truncate_message, LogFields, LogRecord, DURATION_BYTES, MAX_MESSAGE_BYTES, TRUNCATION_MARK, }`
 - `pub use ring::{ PushOutcome, Ring, RingFilter, RingStats, RingSummary, DEFAULT_QUERY_LIMIT, DEFAULT_RING_BYTES, DEFAULT_RING_CAPACITY, }`
 - `pub use slow::{ SlowThresholds, DB_MODULE_MARKER, DEFAULT_DB_MS, DEFAULT_RENDER_MS, DEFAULT_UPSTREAM_MS, RENDER_MODULE_MARKER, }`
 
@@ -119,8 +130,9 @@
   - `pub fn format(&self) -> &FormatOptions`
   - `pub fn sink(&self) -> Option<&FileSink>`
   - `pub fn sink_errors(&self) -> u64`
+  - `pub fn dropped(&self) -> u64`
   - `pub fn module(self: &Arc<Self>, name: &str) -> ModuleHandle`
-  - `pub fn log(&self, level: Level, module: &str, msg: &str, fields: BTreeMap<String, String>)`
+  - `pub fn log(&self, level: Level, module: &str, msg: &str, fields: LogFields)`
   - `pub fn log_timed( …`
   - `pub fn debug(&self, module: &str, msg: &str)`
   - `pub fn info(&self, module: &str, msg: &str)`
@@ -142,7 +154,7 @@
 - `impl ModuleHandle`
   - `pub fn name(&self) -> &str`
   - `pub fn log(&self, level: Level, msg: &str)`
-  - `pub fn log_fields(&self, level: Level, msg: &str, fields: BTreeMap<String, String>)`
+  - `pub fn log_fields(&self, level: Level, msg: &str, fields: LogFields)`
   - `pub fn log_timed( …`
   - `pub fn debug(&self, msg: &str)`
   - `pub fn info(&self, msg: &str)`
@@ -165,6 +177,7 @@
 - `pub const TRUNCATION_MARK: &str = "…(截断)"`
 - `pub const RECORD_OVERHEAD_BYTES: usize = 64`
 - `pub const DURATION_BYTES: usize = 8`
+- `pub type LogFields = BTreeMap<Cow<'static, str>, String>`
 - `pub struct LogRecord`
 - `impl LogRecord`
   - `pub fn new( …`
@@ -230,4 +243,10 @@
 - `impl LogRecord`
   - `pub fn threshold_ms(&self, thresholds: &SlowThresholds) -> u64`
   - `pub fn is_slow(&self, thresholds: &SlowThresholds) -> bool`
+
+## `src/writer.rs`
+
+- `impl Context`
+- `impl Queue`
+- `impl LogWriter`
 

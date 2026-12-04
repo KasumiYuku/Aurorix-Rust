@@ -128,10 +128,7 @@ impl EventSink for ChannelSink {
 }
 
 pub struct Runtime {
-    /// 启动时那份配置: appid / 协议 / 端口 / 数据库 / 锁文件这些**重启才生效**的值只读它。
-    /// 热重载会换的是 `settings` —— 读"保存即生效"的字段不要用这一份。
     config: Arc<BotConfig>,
-    /// 运行期那份配置: 热重载保存后整份替换(见 LiveSettings)。
     settings: Arc<LiveSettings>,
     app_config: Arc<Mutex<AppConfig>>,
     config_path: PathBuf,
@@ -365,8 +362,6 @@ impl RuntimeHandle {
     }
 }
 
-/// 配置保存之后要通知的宿主回调: 那些不在本 crate 里的组件(HTTP 客户端、图床、令牌源…)
-/// 靠它把热重载字段推进去(见 BotBuilder::with_live_hook)。
 pub type LiveHook = Arc<dyn Fn(&BotConfig) + Send + Sync>;
 
 pub struct Bot {
@@ -698,11 +693,6 @@ impl Bot {
         failures
     }
 
-    /// 启动时把插件权限与维护状态推一遍。
-    ///
-    /// **不碰日志级别与命令前缀**: 日志级别由 build() 按配置设过一次, 而这里的 logger 可能是
-    /// 调用方注入的(测试里就是 Debug)—— 再推一遍会把它按配置降级, DEBUG 日志就没了;
-    /// 前缀在 build() 里已经灌进 PrefixBook。这两项只在"控制台保存"那条路径上重推。
     fn apply_live_config(&self) {
         let runtime = &self.runtime;
         let config = runtime.settings().snapshot();
@@ -1193,8 +1183,6 @@ impl BotBuilder {
         }
     }
 
-    /// 挂一个"配置保存后"的宿主回调: 那些不在本 crate 里的组件(HTTP 客户端、图床、令牌源…)
-    /// 靠它把热重载字段推进去。回调在保存线程里同步执行, 只做 O(1) 的赋值就好。
     pub fn with_live_hook(mut self, hook: Arc<dyn Fn(&BotConfig) + Send + Sync>) -> Self {
         self.live_hook = Some(hook);
         self
@@ -1700,18 +1688,6 @@ fn apply_prefixes(router: &Router, config: &BotConfig) {
         .set(config.prefixes.iter().map(|prefix| prefix.to_string()).collect());
 }
 
-/// ConfigApplier 是"控制台保存配置"之后唯一那一步: 把保存下来的值变成运行期状态。
-///
-/// 以前这里只做了维护/插件权限/日志级别三项, 其余标着"保存即生效"的项 —— 页脚按钮(全局/群聊/
-/// 私聊/频道/入退群)、入退群文案与附加消息、全局 markdown、上传阈值、键盘缺省字号、命令前缀、
-/// retry_when —— 保存完没有一处被刷新: 组件读的还是启动那一刻的快照。于是控制台说"保存即生效",
-/// 实际要重启才有反应。
-///
-/// 现在两步走:
-///   1. 整份 `BotConfig` 换进 `LiveSettings` —— 所有活读点(pipeline 的文案与阈值、页脚按钮的
-///      取数闭包、键盘字号闭包)下一次读就是新值;
-///   2. 把"必须推进组件里"的那几项单独重推一遍: 维护文案、插件权限、日志级别、命令前缀,
-///      以及宿主用 `with_live_hook` 挂上来的回调(retry_when 之类)。
 struct ConfigApplier {
     settings: Arc<LiveSettings>,
     pipeline: Arc<Pipeline>,

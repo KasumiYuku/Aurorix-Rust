@@ -30,7 +30,7 @@
 - `pub use prefix::PrefixBook`
 - `pub use role::RoleRequired`
 - `pub use scene::{Scene, Target}`
-- `pub use sys::{ available_bytes, cgroup_memory, check_memory_pressure, cpus, memory_bytes, memory_snapshot, parse_cgroup_limit, parse_meminfo, pressure_of, resident_bytes, trim_memory, CgroupMemory, CgroupVersion, HardwareProfile, HardwareTier, MemoryPressure, MemorySnapshot, PRESSURE_AVAILABLE_BYTES, }`
+- `pub use sys::{ available_bytes, cgroup_memory, check_memory_pressure, cpus, invalidate_memory_cache, memory_bytes, memory_snapshot, parse_cgroup_cpu_v1, parse_cgroup_cpu_v2, parse_cgroup_limit, parse_meminfo, pressure_of, probe_cpu_quota, resident_bytes, soft_limit_for, soft_percent_permille, trim_memory, CgroupMemory, CgroupVersion, HardwareProfile, HardwareTier, MemoryPressure, MemorySnapshot, CACHE_POOL_PERCENT, GIB_BYTES, HARD_LIMIT_MULTIPLIER, MEMORY_SAMPLE_TTL, SCALE_PERMILLE_MAX, }`
 
 ## `src/prefix.rs`
 
@@ -69,13 +69,29 @@
 
 ## `src/sys.rs`
 
-- `pub const NANO_LIMIT_BYTES: u64 = 1024 * 1024 * 1024`
-- `pub const NANO_AVAILABLE_BYTES: u64 = 512 * 1024 * 1024`
-- `pub const COMPACT_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024`
-- `pub const BALANCED_LIMIT_BYTES: u64 = 8 * 1024 * 1024 * 1024`
-- `pub const FALLBACK_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024`
-- `pub const PRESSURE_AVAILABLE_BYTES: u64 = 256 * 1024 * 1024`
+- `pub const GIB_BYTES: u64 = 1 << 30`
+- `pub const NANO_LIMIT_BYTES: u64 = GIB_BYTES`
+- `pub const NANO_AVAILABLE_BYTES: u64 = GIB_BYTES / 2`
+- `pub const COMPACT_LIMIT_BYTES: u64 = 2 * GIB_BYTES`
+- `pub const BALANCED_LIMIT_BYTES: u64 = 8 * GIB_BYTES`
+- `pub const FALLBACK_MEMORY_BYTES: u64 = 2 * GIB_BYTES`
+- `pub const SOFT_PERCENT_PERMILLE_LOW: u64 = 187`
+- `pub const SOFT_PERCENT_PERMILLE_HIGH: u64 = 125`
+- `pub const SOFT_KNEE_LOG2_LOW: u64 = 1`
+- `pub const SOFT_KNEE_LOG2_HIGH: u64 = 3`
+- `pub const AVAILABLE_PRESSURE_DIVISOR: u64 = 16`
+- `pub const HARD_LIMIT_MULTIPLIER: u64 = 2`
+- `pub const CACHE_POOL_PERCENT: u64 = 55`
+- `pub const SCALE_PERMILLE_MAX: u64 = 1000`
+- `pub const SCALE_PERMILLE_FLOOR: u64 = 350`
+- `pub const SKIA_FONT_DIVISOR: u64 = 80`
+- `pub const SKIA_RESOURCE_DIVISOR: u64 = 40`
+- `pub const LOG_RING_DIVISOR: u64 = 48`
 - `pub const CGROUP_UNLIMITED_FLOOR: u64 = u64::MAX / 4`
+- `pub const CGROUP_V2_CPU_MAX: &str = "/sys/fs/cgroup/cpu.max"`
+- `pub const CGROUP_V1_CPU_QUOTA: &str = "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"`
+- `pub const CGROUP_V1_CPU_PERIOD: &str = "/sys/fs/cgroup/cpu/cpu.cfs_period_us"`
+- `pub const MEMORY_SAMPLE_TTL: Duration = Duration::from_millis(500)`
 - `pub const MEMINFO_PATH: &str = "/proc/meminfo"`
 - `pub const CGROUP_V2_MAX: &str = "/sys/fs/cgroup/memory.max"`
 - `pub const CGROUP_V2_CURRENT: &str = "/sys/fs/cgroup/memory.current"`
@@ -124,17 +140,22 @@
   - `pub fn cgroup_version(&self) -> CgroupVersion`
   - `pub fn containerized(&self) -> bool`
   - `pub fn rss_soft_limit_bytes(&self) -> u64`
-  - `pub fn rss_soft_limit_for(&self, tier: HardwareTier) -> u64`
+  - `pub fn effective_cores(&self) -> usize`
+  - `pub fn cpu_quota_cores(&self) -> Option<usize>`
+  - `pub fn soft_percent_permille(&self) -> u64`
+  - `pub fn soft_limit_bytes(&self) -> u64`
+  - `pub fn hard_limit_bytes(&self) -> u64`
+  - `pub fn cache_pool_bytes(&self) -> u64`
+  - `pub fn budget_scale_permille(&self) -> u64`
+  - `pub fn scaled_bytes(&self, nominal: u64) -> u64`
   - `pub fn db_connections(&self) -> u32`
   - `pub fn db_connections_for(&self, tier: HardwareTier) -> u32`
   - `pub fn render_workers(&self) -> usize`
-  - `pub fn render_workers_for(&self, tier: HardwareTier) -> usize`
   - `pub fn surface_cache(&self) -> usize`
   - `pub fn surface_cache_for(&self, tier: HardwareTier) -> usize`
   - `pub fn log_ring_capacity(&self) -> usize`
   - `pub fn log_ring_capacity_for(&self, tier: HardwareTier) -> usize`
   - `pub fn log_ring_bytes(&self) -> usize`
-  - `pub fn log_ring_bytes_for(&self, tier: HardwareTier) -> usize`
   - `pub fn dedup_capacity(&self) -> usize`
   - `pub fn dedup_capacity_for(&self, tier: HardwareTier) -> usize`
   - `pub fn rate_buckets(&self) -> usize`
@@ -144,11 +165,15 @@
   - `pub fn name_cache_capacity(&self) -> usize`
   - `pub fn name_cache_capacity_for(&self, tier: HardwareTier) -> usize`
   - `pub fn skia_font_cache_bytes(&self) -> usize`
-  - `pub fn skia_font_cache_bytes_for(&self, tier: HardwareTier) -> usize`
   - `pub fn skia_resource_cache_bytes(&self) -> usize`
-  - `pub fn skia_resource_cache_bytes_for(&self, tier: HardwareTier) -> usize`
   - `pub fn summary(&self) -> String`
 - `pub fn memory_snapshot() -> MemorySnapshot`
+- `pub fn invalidate_memory_cache()`
+- `pub fn soft_percent_permille(memory_bytes: u64) -> u64`
+- `pub fn soft_limit_for(memory_bytes: u64) -> u64`
+- `pub fn probe_cpu_quota() -> Option<usize>`
+- `pub fn parse_cgroup_cpu_v2(raw: &str) -> Option<usize>`
+- `pub fn parse_cgroup_cpu_v1(quota: &str, period: &str) -> Option<usize>`
 - `pub fn check_memory_pressure() -> MemoryPressure`
 - `pub fn pressure_of( …`
 - `pub fn memory_bytes() -> u64`

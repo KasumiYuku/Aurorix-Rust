@@ -25,7 +25,13 @@ aurorix-api = { path = "crates/aurorix-api" }
 aurorix-plugin = { path = "crates/aurorix-plugin" }
 aurorix-bot = { path = "crates/aurorix-bot" }
 aurorix-assets = { path = "crates/aurorix-assets" }
+aurorix-matcher = { path = "crates/aurorix-matcher" }
 arc-swap = "1"
+nucleo-matcher = "0.3"
+pinyin = "0.10"
+rapidfuzz = "0.5"
+unicode-normalization = "0.1"
+zhconv = "0.3"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 axum = "0.8"

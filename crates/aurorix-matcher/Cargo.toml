@@ -1,0 +1,19 @@
+[package]
+name = "aurorix-matcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "游戏无关的曲名与别名模糊检索引擎"
+
+[dependencies]
+arc-swap.workspace = true
+nucleo-matcher.workspace = true
+pinyin.workspace = true
+rapidfuzz.workspace = true
+unicode-normalization.workspace = true
+zhconv.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

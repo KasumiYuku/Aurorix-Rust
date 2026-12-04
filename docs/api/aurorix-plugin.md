@@ -147,6 +147,25 @@
   - `pub fn hit(&self, openid: &str) -> Option<String>`
   - `pub fn hit_at(&self, openid: &str, now: Instant) -> Option<String>`
 
+## `src/callback.rs`
+
+- `pub struct CallbackRequest`
+- `pub type CallbackFuture = Pin<Box<dyn Future<Output = Option<Outgoing>> + Send>>`
+- `pub type CallbackHandler = Arc<dyn Fn(CallbackRequest) -> CallbackFuture + Send + Sync>`
+- `pub struct CallbackBook`
+- `impl CallbackBook`
+  - `pub fn new() -> Arc<Self>`
+  - `pub fn global() -> &'static CallbackBook`
+  - `pub fn register(&self, id: impl Into<String>, handler: CallbackHandler) -> bool`
+  - `pub fn register_scoped( …`
+  - `pub fn contains(&self, id: &str) -> bool`
+  - `pub fn ids(&self) -> Vec<String>`
+  - `pub fn len(&self) -> usize`
+  - `pub fn is_empty(&self) -> bool`
+  - `pub fn plugin_of(&self, id: &str) -> Option<String>`
+  - `pub fn remove(&self, id: &str) -> bool`
+  - `pub fn dispatch(&self, request: CallbackRequest) -> Option<CallbackFuture>`
+
 ## `src/card.rs`
 
 - `pub const ERROR_CARD_TEMPLATE: &str = "error_card"`
@@ -304,9 +323,11 @@
 ## `src/lib.rs`
 
 - `pub use aurorix_db::{PluginDb, PluginDbRegistry}`
+- `pub use aurorix_matcher`
 - `pub use access::{ canonical_command_path, check_access, AccessBook, AccessConfig, AccessMode, AccessQuery, AccessRule, Deny, Maintenance, Verdict, DENY_MESSAGE_LIMIT, }`
 - `pub use args::{ parse_args, parse_tokens, tokenize, ArgError, ArgKind, ArgsSpec, FlagSpec, ParsedArgs, PositionalSpec, }`
 - `pub use assets::{ AssetPathError, PluginAssets, PluginAssetsReport, DEFAULT_MAX_ASSET_BYTES, FONTS_DIR, FONT_SUFFIXES, TEMPLATES_DIR, TEMPLATE_SUFFIX, }`
+- `pub use callback::{CallbackBook, CallbackFuture, CallbackHandler, CallbackRequest}`
 - `pub use ban::{BanEntry, BanList, BAN_MESSAGE_LIMIT, BAN_THROTTLE, DEFAULT_BAN_MESSAGE}`
 - `pub use card::{argument_error, handler_failure, render_card, ARGUMENT_ERROR_TITLE}`
 - `pub use command::{ async_handler, build_node, normalize_name, sync_handler, CommandHandler, CommandNode, CommandSpec, HandlerFuture, PluginCommands, PREFIX_SYMBOLS, }`
@@ -316,7 +337,7 @@
 - `pub use job::{ async_job, sync_job, CronExpr, JobError, JobFuture, JobHandler, JobKind, JobRegistry, JobReport, JobRun, JobSchedule, JobSpec, JOB_MODULE, }`
 - `pub use rate::{Rate, RateKey, RateLimiter}`
 - `pub use registry::{CommandRegistry, PluginSlot, RegistryIndex, RootMatch}`
-- `pub use reply::{ Attachment, Incoming, IncomingAttachment, Invocation, InvocationSender, Outgoing, Painter, RenderCard, ReplyKind, ReplySink, SendFuture, }`
+- `pub use reply::{ AtPart, Attachment, ImageSource, Incoming, IncomingAttachment, Invocation, InvocationSender, Media, Outgoing, Painter, Part, PushSink, RenderCard, ReplyKind, ReplySink, SendFuture, MEDIA_FILE, MEDIA_IMAGE, MEDIA_VIDEO, MEDIA_VOICE, }`
 - `pub use roles::{ shared, FixedRoleResolver, PlatformRoleResolver, RoleResolver, StaticRoleResolver, }`
 - `pub use router::{ role_allows, split_fields, usage_text, DispatchOutcome, PluginAssetBook, Router, Stage, }`
 - `pub use aurorix_core::{RoleRequired, Scene, Target}`
@@ -334,6 +355,7 @@
 - `impl RateKey`
   - `pub fn new( …`
 - `impl Bucket`
+- `pub struct ClickRate`
 - `pub struct RateLimiter`
 - `impl RateLimiter`
   - `pub fn new() -> Self`
@@ -342,6 +364,9 @@
   - `pub fn check(&self, key: RateKey, rate: Rate) -> Result<(), Duration>`
   - `pub fn check_at(&self, key: RateKey, rate: Rate, now: Instant) -> Result<(), Duration>`
   - `pub fn wait_seconds(wait: Duration) -> u64`
+  - `pub fn bind_click( …`
+  - `pub fn click_rate(&self, button_id: &str) -> Option<ClickRate>`
+  - `pub fn click_allowed( …`
   - `pub fn len(&self) -> usize`
   - `pub fn is_empty(&self) -> bool`
   - `pub fn clear(&self)`
@@ -387,36 +412,70 @@
 - `pub struct Attachment`
 - `impl Attachment`
   - `pub fn new( …`
-  - `pub fn png(data: impl Into<Vec<u8>>) -> Self`
-  - `pub fn jpeg(data: impl Into<Vec<u8>>) -> Self`
-  - `pub fn webp(data: impl Into<Vec<u8>>) -> Self`
+  - `pub fn png(data: impl Into<Bytes>) -> Self`
+  - `pub fn jpeg(data: impl Into<Bytes>) -> Self`
+  - `pub fn webp(data: impl Into<Bytes>) -> Self`
+  - `pub fn is_empty(&self) -> bool`
+- `pub const MEDIA_IMAGE: i32 = 1`
+- `pub const MEDIA_VIDEO: i32 = 2`
+- `pub const MEDIA_VOICE: i32 = 3`
+- `pub const MEDIA_FILE: i32 = 4`
+- `pub enum Media`
+- `impl Media`
+  - `pub fn source(text: impl Into<String>) -> Self`
+  - `pub fn bytes(data: impl Into<Bytes>, filename: impl Into<String>) -> Self`
   - `pub fn is_empty(&self) -> bool`
 - `pub type Painter = Arc<dyn Fn(&aurorix_render::CanvasKit<'_>) + Send + Sync>`
 - `pub struct RenderCard`
 - `impl RenderCard`
   - `pub fn new<F>( …`
+  - `pub fn plugin(mut self, plugin: impl Into<String>) -> Self`
+  - `pub fn with_cache_key(mut self, key: u64) -> Self`
 - `pub struct IncomingAttachment`
 - `impl IncomingAttachment`
   - `pub fn new(url: impl Into<String>, content_type: impl Into<String>) -> Self`
   - `pub fn image(&self) -> bool`
   - `pub fn is_empty(&self) -> bool`
-- `pub struct Outgoing`
+- `pub enum ImageSource`
+- `impl ImageSource`
+  - `pub fn is_empty(&self) -> bool`
+- `pub enum AtPart`
+- `impl AtPart`
+  - `pub fn newline(&self) -> bool`
+- `pub enum Part`
 - `impl Outgoing`
   - `pub fn new(kind: ReplyKind, text: impl Into<String>) -> Self`
-  - `pub fn at(mut self, at: bool) -> Self`
+  - `pub fn with_guide(mut self) -> Self`
+  - `pub fn text(mut self, text: impl Into<String>) -> Self`
+  - `pub fn markdown(mut self, markdown: impl Into<String>) -> Self`
+  - `pub fn at(mut self, openid: impl Into<String>) -> Self`
+  - `pub fn at_all(mut self) -> Self`
+  - `pub fn at_avatar(mut self, openid: impl Into<String>, size: u32) -> Self`
+  - `pub fn image(mut self, attachment: Attachment) -> Self`
+  - `pub fn image_url(mut self, url: impl Into<String>, summary: impl Into<String>) -> Self`
+  - `pub fn voice(mut self, source: impl Into<Media>) -> Self`
+  - `pub fn video(mut self, source: impl Into<Media>) -> Self`
+  - `pub fn file(mut self, source: impl Into<Media>) -> Self`
+  - `pub fn card(mut self, card: RenderCard) -> Self`
+  - `pub fn card_or(mut self, card: RenderCard, fallback: impl Into<String>) -> Self`
+  - `pub fn keyboard(mut self, keyboard: aurorix_buttons::Keyboard) -> Self`
   - `pub fn reply_to(mut self, message_id: impl Into<String>) -> Self`
   - `pub fn mention_user(mut self, user_id: impl Into<String>) -> Self`
   - `pub fn no_footer(mut self) -> Self`
-  - `pub fn image(mut self, attachment: Attachment) -> Self`
-  - `pub fn render(mut self, card: RenderCard) -> Self`
-  - `pub fn keyboard(mut self, keyboard: aurorix_buttons::Keyboard) -> Self`
+  - `pub fn stamp_plugin(&mut self, plugin: &str)`
+  - `pub fn image_only(mut self) -> Self`
+  - `pub fn supersede(mut self, slot: impl Into<String>) -> Self`
+  - `pub fn media(mut self, kind: i32, media: Media) -> Self`
+  - `pub fn body(&self) -> String`
   - `pub fn is_empty(&self) -> bool`
   - `pub fn has_render(&self) -> bool`
-  - `pub fn has_attachment(&self) -> bool`
+  - `pub fn has_image(&self) -> bool`
 - `pub type SendFuture = Pin<Box<dyn Future<Output = Result<(), PluginError>> + Send>>`
 - `pub struct InvocationSender(Arc<SendFn>)`
 - `impl InvocationSender`
   - `pub fn new<F>(send: F) -> Self`
+- `impl PushSink`
+  - `pub fn new<F>(push: F) -> Self`
 - `impl Invocation`
   - `pub fn with_plugin_db(mut self, plugin_db: Arc<PluginDb>) -> Self`
   - `pub fn db(&self) -> Option<&Arc<PluginDb>>`
@@ -430,6 +489,9 @@
 - `impl Invocation`
   - `pub fn from_event(event: &Incoming) -> Self`
   - `pub fn with_sender(mut self, sender: InvocationSender) -> Self`
+  - `pub fn with_push(mut self, sink: PushSink) -> Self`
+  - `pub fn push_sink(&self) -> Option<&PushSink>`
+  - `pub fn has_push(&self) -> bool`
   - `pub fn has_sender(&self) -> bool`
   - `pub fn attachments(&self) -> &[IncomingAttachment]`
   - `pub fn images(&self) -> Vec<&IncomingAttachment>`
@@ -471,7 +533,7 @@
 - `pub struct DispatchOutcome`
 - `impl DispatchOutcome`
   - `pub fn silent(&self) -> bool`
-  - `pub fn text(&self) -> Option<&str>`
+  - `pub fn text(&self) -> Option<String>`
 - `pub struct PluginAssetBook`
 - `impl PluginAssetBook`
   - `pub fn new() -> Self`
@@ -497,6 +559,8 @@
   - `pub fn ban(&self) -> &Arc<BanList>`
   - `pub fn limiter(&self) -> &Arc<RateLimiter>`
   - `pub fn set_global_maintenance(&self, maintenance: Maintenance)`
+  - `pub fn set_push_sink(&self, sink: PushSink)`
+  - `pub fn push_sink(&self) -> Option<PushSink>`
   - `pub fn global_maintenance(&self) -> Maintenance`
 - `pub fn split_fields(content: &str) -> Vec<String>`
 - `pub fn role_allows(required: Option<RoleRequired>, role: Option<RoleRequired>) -> bool`

@@ -16,6 +16,7 @@ pub mod roles;
 pub mod router;
 
 pub use aurorix_db::{PluginDb, PluginDbRegistry};
+pub use aurorix_matcher;
 
 pub use access::{
     canonical_command_path, check_access, AccessBook, AccessConfig, AccessMode, AccessQuery,

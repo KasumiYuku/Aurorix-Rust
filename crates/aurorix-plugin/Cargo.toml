@@ -9,6 +9,7 @@ license.workspace = true
 aurorix-buttons.workspace = true
 aurorix-core.workspace = true
 aurorix-db.workspace = true
+aurorix-matcher.workspace = true
 aurorix-render.workspace = true
 aurorix-sdk.workspace = true
 aurorix-template.workspace = true
