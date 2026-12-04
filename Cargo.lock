@@ -213,6 +213,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
@@ -319,7 +320,9 @@ name = "aurorix-core"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "dashmap",
  "libc",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "thiserror",

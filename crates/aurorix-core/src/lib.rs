@@ -1,5 +1,6 @@
 pub mod constant;
 pub mod error;
+pub mod fair_deck;
 pub mod prefix;
 pub mod role;
 pub mod scene;
@@ -10,6 +11,8 @@ pub use constant::{
     DEFAULT_MAINTENANCE_MESSAGE, DEFAULT_UPLOAD_THRESHOLD,
 };
 pub use error::{CoreError, CoreResult};
+pub use fair_deck::{FairDeck, SESSIONS_MAX as FAIR_DECK_SESSIONS};
+pub use fair_deck::tag as deck_tag;
 pub use prefix::PrefixBook;
 pub use role::RoleRequired;
 pub use scene::{Scene, Target};
