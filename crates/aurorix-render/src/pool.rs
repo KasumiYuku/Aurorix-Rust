@@ -660,9 +660,13 @@ mod tests {
     fn leased_canvas_returns_to_the_shared_pool() {
         let lease = acquire_surface(32, 32, 4096);
         assert!(lease.capacity_bytes() >= 4096, "租约必须给出足够的字节");
+        let before = REUSE_HITS.load(Ordering::SeqCst);
         drop(lease);
+        let again = acquire_surface(32, 32, 4096);
         let hits = REUSE_HITS.load(Ordering::SeqCst);
-        assert!(hits > 0, "归还后再取必须命中复用");
+        assert!(hits > before, "归还后再取必须命中复用");
+        assert!(again.capacity_bytes() >= 4096, "复用后仍要给出足够字节");
+        drop(again);
         let _ = trim_surfaces(plan::surface_cache_budget());
     }
 

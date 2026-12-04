@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aurorix_render::{
-    PlaceholderBackend, RenderBackend, RenderScheduler, SchedulerConfig, SkiaBackend,
+    plan, PlaceholderBackend, RenderBackend, RenderScheduler, SchedulerConfig, SkiaBackend,
 };
 
 const GUARD: Duration = Duration::from_secs(10);
@@ -68,8 +68,8 @@ async fn scheduler_defaults_are_applied() {
     tokio::time::timeout(GUARD, async {
         let config = SchedulerConfig::default();
         assert!(
-            (2..=8).contains(&config.workers),
-            "默认 worker 数应当落在 2..=8, 实际为 {}",
+            (plan::MIN_WORKERS..=plan::MAX_WORKERS).contains(&config.workers),
+            "默认 worker 数必须落在合法区间, 实际为 {}",
             config.workers
         );
         assert_eq!(
@@ -77,9 +77,10 @@ async fn scheduler_defaults_are_applied() {
             config.workers * 64,
             "默认队列容量应当随 worker 数线性放大"
         );
+        let pool = plan::cache_pool_bytes(plan::probe_memory_bytes());
         assert!(
-            (64 * 1024 * 1024..=512 * 1024 * 1024).contains(&config.max_in_flight_bytes),
-            "默认字节预算应当落在 64MiB..=512MiB, 实际为 {}",
+            config.max_in_flight_bytes > 0 && config.max_in_flight_bytes <= pool,
+            "默认字节预算必须为正且不超过缓存池 {pool}, 实际为 {}",
             config.max_in_flight_bytes
         );
         assert_eq!(
@@ -101,8 +102,8 @@ async fn scheduler_defaults_are_applied() {
         );
         assert_eq!(
             scheduler.context().textures().capacity_bytes(),
-            config.max_in_flight_bytes / 2,
-            "纹理缓存容量应当取字节预算的一半"
+            config.texture_bytes,
+            "纹理缓存容量应当取分层预算里的纹理份额"
         );
         assert_eq!(
             scheduler.context().fonts().capacity(),
