@@ -250,7 +250,7 @@ pub const DIST_API_PREFIX: &str = "api";
 #[derive(Debug, Clone, Copy)]
 pub struct EmbeddedAsset {
     pub name: &'static str,
-    pub body: &'static str,
+    pub body: &'static [u8],
 }
 
 include!(concat!(env!("OUT_DIR"), "/dist_manifest.rs"));
@@ -295,7 +295,7 @@ pub fn serve_embedded(raw_path: &str) -> Response {
             StatusCode::OK,
             IMMUTABLE_CACHE,
             content_type(asset.name),
-            asset.body.as_bytes().to_vec(),
+            asset.body.to_vec(),
         );
     }
     if is_api_path(&name) || is_asset(&name) {

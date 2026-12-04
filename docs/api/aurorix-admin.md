@@ -15,6 +15,8 @@
 - `pub struct PgAssets`
 - `impl PgAssets`
   - `pub fn new(store: AssetStore) -> Self`
+  - `pub fn with_registry(mut self, registry: Arc<ProviderRegistry>) -> Self`
+  - `pub fn with_reload(mut self, reload: Arc<dyn AssetReload>) -> Self`
   - `pub fn store(&self) -> &AssetStore`
 - `pub struct PgInbox`
 - `impl PgInbox`
@@ -32,6 +34,7 @@
 - `pub struct AssetProviderInput`
 - `pub struct AssetsInput`
 - `pub trait AssetSource: Send + Sync`
+- `pub trait AssetReload: Send + Sync`
 - `pub struct EmptyAssets`
 
 ## `src/auth.rs`
@@ -105,6 +108,7 @@
 - `pub struct Conversation`
 - `pub struct InboxMessage`
 - `pub enum InboxSendError`
+- `pub struct ConversationPage`
 - `pub trait InboxSender: Send + Sync`
 - `pub trait InboxSource: Send + Sync`
 - `pub struct EmptyInbox`
@@ -121,24 +125,24 @@
 
 ## `src/lib.rs`
 
-- `pub use assets::{AssetField, AssetProvider, AssetSource, AssetsInput, AssetsView, EmptyAssets}`
+- `pub use assets::{ AssetField, AssetProvider, AssetReload, AssetSource, AssetsInput, AssetsView, EmptyAssets, }`
 - `pub use adapters::{postgres_sources, PgAssets, PgBans, PgInbox, PgMenu}`
 - `pub use auth::{ bearer_token, cookie_token, password_matches, session_token, SessionStore, DEFAULT_TOKEN_TTL_SECONDS, SESSION_COOKIE, }`
 - `pub use bans::{BanEntry, BanSource, EmptyBans, BAN_MESSAGE_LIMIT, DEFAULT_BAN_MESSAGE}`
 - `pub use config::{config_view, is_secret, is_writable, needs_restart, WRITABLE_KEYS}`
 - `pub use error::ApiError`
-- `pub use inbox::{ Conversation, EmptyInbox, InboxMessage, InboxSendError, InboxSender, InboxSource, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, }`
+- `pub use inbox::{ Conversation, ConversationPage, EmptyInbox, InboxMessage, InboxSendError, InboxSender, InboxSource, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, }`
 - `pub use jobs::{EmptyJobs, JobInfo, JobSource}`
 - `pub use live::{ spawn_live_tasks, Envelope, LiveBus, LiveStream, TOPIC_INBOX, TOPIC_JOBS, TOPIC_LOG, TOPIC_OVERVIEW, }`
 - `pub use menu::{ EmptyMenu, MenuSnapshot, MenuSource, Panel, PanelItem, PanelRecord, RestoredPanel, DEFAULT_SNAPSHOT_DIR, PANEL_MAX_ITEMS, PANEL_MAX_PER_BOT, PANEL_SCOPES, }`
 - `pub use profile::{EmptyProfile, ProfileSource}`
 - `pub use remote::{PanelRemote, PanelSyncReport, RemoteMenuSource}`
 - `pub use routes::{ build_log_filter, clamp_limit, router, LogQuery, DEFAULT_LOG_LIMIT, MAX_LOG_LIMIT, REMEMBER_TTL_SECONDS, }`
-- `pub use sources::{ default_access, empty_object, Counts, EmptyLogs, EmptyPlugins, EmptyStats, EmptyStatus, GatewayStatus, LogOverview, LogSource, PluginError, PluginInfo, PluginSource, SourceError, SourceFuture, StatsSource, StatusSource, StatusView, }`
+- `pub use sources::{ default_access, empty_object, ConfigListener, Counts, EmptyLogs, EmptyPlugins, EmptyStats, EmptyStatus, GatewayStatus, LogOverview, LogSource, PluginError, PluginInfo, PluginSource, SourceError, SourceFuture, StatsSource, StatusSource, StatusView, }`
 - `pub use state::AdminState`
 - `pub use stream::LogStream`
 - `pub use system::{Control, ControlAction, UNSUPERVISED_RESTART_ERROR}`
-- `pub use webui::{EmptyWebUis, PluginWebUi, WebUiSource, IMMUTABLE_CACHE, NO_CACHE}`
+- `pub use webui::{ set_plugin_web_uis, EmptyWebUis, GlobalWebUis, PluginWebUi, StaticWebUis, WebUiSource, IMMUTABLE_CACHE, NO_CACHE, }`
 
 ## `src/live.rs`
 
@@ -156,10 +160,12 @@
   - `pub fn subscribers(&self) -> usize`
   - `pub fn publish(&self, topic: &str, data: Value)`
   - `pub fn subscribe(&self) -> broadcast::Receiver<Envelope>`
+  - `pub fn replay_after(&self, last_event_id: i64) -> Vec<Envelope>`
+  - `pub fn stream(self: &Arc<Self>, last_event_id: i64) -> LiveStream`
 - `pub fn now_ms() -> i64`
 - `pub struct LiveStream`
 - `impl LiveStream`
-  - `pub fn new(receiver: broadcast::Receiver<Envelope>) -> Self`
+  - `pub fn last_seq(&self) -> i64`
 - `pub fn spawn_live_tasks(state: AdminState, bus: Arc<LiveBus>) -> tokio::task::JoinHandle<()>`
 
 ## `src/menu.rs`
@@ -242,6 +248,7 @@
 - `pub trait StatsSource: Send + Sync`
 - `pub trait LogSource: Send + Sync`
 - `pub trait PluginSource: Send + Sync`
+- `pub trait ConfigListener: Send + Sync`
 - `pub struct EmptyStatus`
 - `pub struct EmptyStats`
 - `pub struct EmptyPlugins`
@@ -252,6 +259,8 @@
 - `pub struct AdminState`
 - `impl AdminState`
   - `pub fn new(config_path: impl AsRef<Path>, config: AppConfig) -> Self`
+  - `pub fn with_shared(config_path: impl AsRef<Path>, config: Arc<Mutex<AppConfig>>) -> Self`
+  - `pub fn with_config_listener(mut self, listener: Arc<dyn ConfigListener>) -> Self`
   - `pub fn with_status(mut self, status: Arc<dyn StatusSource>) -> Self`
   - `pub fn with_stats(mut self, stats: Arc<dyn StatsSource>) -> Self`
   - `pub fn with_logs(mut self, logs: Arc<dyn LogSource>) -> Self`
@@ -302,6 +311,10 @@
   - `pub fn with_spa_root(mut self, root: impl Into<PathBuf>) -> Self`
 - `pub trait WebUiSource: Send + Sync`
 - `pub struct EmptyWebUis`
+- `pub fn set_plugin_web_uis(items: Vec<PluginWebUi>)`
+- `pub fn plugin_web_uis() -> Vec<PluginWebUi>`
+- `pub struct GlobalWebUis`
+- `pub fn clean_path(raw: &str) -> Option<String>`
 - `pub fn extension(name: &str) -> String`
 - `pub fn is_asset(name: &str) -> bool`
 - `pub fn content_type(name: &str) -> &'static str`

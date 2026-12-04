@@ -32,7 +32,7 @@ fn main() {
     for (name, path) in &files {
         writeln!(
             code,
-            "    EmbeddedAsset {{ name: {:?}, body: include_str!({:?}) }},",
+            "    EmbeddedAsset {{ name: {:?}, body: include_bytes!({:?}) }},",
             name,
             path.display().to_string()
         )
