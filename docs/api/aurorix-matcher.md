@@ -26,6 +26,9 @@
   - `pub fn hit(&self) -> Option<&Hit>`
   - `pub fn is_ambiguous(&self) -> bool`
   - `pub fn resolved_id(&self) -> Option<&str>`
+- `pub struct SearchResult`
+- `impl SearchResult`
+  - `pub fn picked(&self) -> Option<&Hit>`
 - `pub struct Stats`
 - `impl Snapshot`
 - `impl QueryKeys`
@@ -37,6 +40,7 @@
   - `pub fn options(&self) -> EngineOptions`
   - `pub fn stats(&self) -> Stats`
   - `pub fn titles(&self) -> Vec<(String, String)>`
+  - `pub fn search(&self, raw: &str, spec: &QuerySpec, limit: usize) -> SearchResult`
   - `pub fn query(&self, raw: &str, spec: &QuerySpec) -> Match`
   - `pub fn exact_candidates(&self, text: &str) -> Vec<String>`
 - `impl Snapshot`
@@ -54,7 +58,7 @@
 ## `src/lib.rs`
 
 - `pub use card::{EngineOptions, SongCard}`
-- `pub use index::{Field, Hit, Match, SongIndex, Stats, Tier, INITIALS_MIN_LEN, PINYIN_MIN_LEN}`
+- `pub use index::{ Field, Hit, Match, SearchResult, SongIndex, Stats, Tier, INITIALS_MIN_LEN, PINYIN_MIN_LEN, }`
 - `pub use judge::{JudgeOptions, JudgeVia, Verdict}`
 - `pub use normalize::{ cjk_key, fold_key, pinyin_keys, to_traditional, PinyinKeys, MAX_INITIAL_VARIANTS, }`
 - `pub use query::{parse_query, DifficultySpec, LevelSpec, QuerySpec, RawQuery}`

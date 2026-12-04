@@ -23,10 +23,23 @@
 - `pub enum CoreError`
 - `pub type CoreResult<T> = Result<T, CoreError>`
 
+## `src/fair_deck.rs`
+
+- `pub const SESSIONS_MAX: usize = 4096`
+- `impl Slot`
+- `pub struct FairDeck`
+- `impl FairDeck`
+  - `pub fn new() -> Self`
+  - `pub fn sessions(&self) -> usize`
+  - `pub fn draw(&self, session: &str, tags: &[u64]) -> Option<usize>`
+- `pub fn tag(text: &str) -> u64`
+
 ## `src/lib.rs`
 
 - `pub use constant::{ DEFAULT_DENIED_MESSAGE, DEFAULT_IMAGE_MAX_HEIGHT, DEFAULT_IMAGE_MAX_WIDTH, DEFAULT_MAINTENANCE_MESSAGE, DEFAULT_UPLOAD_THRESHOLD, }`
 - `pub use error::{CoreError, CoreResult}`
+- `pub use fair_deck::{FairDeck, SESSIONS_MAX as FAIR_DECK_SESSIONS}`
+- `pub use fair_deck::tag as deck_tag`
 - `pub use prefix::PrefixBook`
 - `pub use role::RoleRequired`
 - `pub use scene::{Scene, Target}`

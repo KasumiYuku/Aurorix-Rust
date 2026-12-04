@@ -1,0 +1,11 @@
+[package]
+name = "aurorix-fx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "猜曲绘退化与组合引擎"
+
+[dependencies]
+fast_image_resize.workspace = true
+rand.workspace = true

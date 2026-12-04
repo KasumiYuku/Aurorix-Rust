@@ -431,6 +431,7 @@
   - `pub fn new<F>( …`
   - `pub fn plugin(mut self, plugin: impl Into<String>) -> Self`
   - `pub fn with_cache_key(mut self, key: u64) -> Self`
+  - `pub fn with_quality(mut self, quality: u8) -> Self`
 - `pub struct IncomingAttachment`
 - `impl IncomingAttachment`
   - `pub fn new(url: impl Into<String>, content_type: impl Into<String>) -> Self`

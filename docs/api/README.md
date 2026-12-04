@@ -10,13 +10,14 @@
 | [`aurorix-assets`](aurorix-assets.md) | 357 |
 | [`aurorix-bot`](aurorix-bot.md) | 473 |
 | [`aurorix-buttons`](aurorix-buttons.md) | 149 |
-| [`aurorix-core`](aurorix-core.md) | 162 |
+| [`aurorix-core`](aurorix-core.md) | 172 |
 | [`aurorix-db`](aurorix-db.md) | 503 |
+| [`aurorix-fx`](aurorix-fx.md) | 180 |
 | [`aurorix-gateway`](aurorix-gateway.md) | 199 |
 | [`aurorix-log`](aurorix-log.md) | 215 |
 | [`aurorix-macros`](aurorix-macros.md) | 2 |
-| [`aurorix-matcher`](aurorix-matcher.md) | 69 |
-| [`aurorix-plugin`](aurorix-plugin.md) | 515 |
+| [`aurorix-matcher`](aurorix-matcher.md) | 73 |
+| [`aurorix-plugin`](aurorix-plugin.md) | 516 |
 | [`aurorix-protocol`](aurorix-protocol.md) | 75 |
 | [`aurorix-render`](aurorix-render.md) | 642 |
 | [`aurorix-sdk`](aurorix-sdk.md) | 36 |

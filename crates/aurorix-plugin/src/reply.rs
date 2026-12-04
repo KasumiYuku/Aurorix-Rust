@@ -169,6 +169,11 @@ impl RenderCard {
         self.cache_key = Some(key);
         self
     }
+
+    pub fn with_quality(mut self, quality: u8) -> Self {
+        self.request = self.request.with_quality(quality);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
