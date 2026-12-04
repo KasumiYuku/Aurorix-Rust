@@ -9,6 +9,8 @@ pub const PASSIVE_TTL_GROUP_MINUTES: i64 = 59;
 
 pub const PASSIVE_TTL_C2C_MINUTES: i64 = 59;
 
+pub const PASSIVE_EVENT_MINUTES: i64 = 5;
+
 pub const PASSIVE_TTL_CHANNEL_MINUTES: i64 = 5;
 
 pub const SECONDS_PER_MINUTE: i64 = 60;
@@ -251,7 +253,11 @@ impl AnchorPool {
         }
         let ttl = self.ttl_seconds(scene)?;
         let map = self.map(scene)?;
-        let expires_at = now + ttl;
+        let expires_at = now
+            + match kind {
+                AnchorKind::Event => ttl.min(PASSIVE_EVENT_MINUTES * SECONDS_PER_MINUTE),
+                AnchorKind::Message => ttl,
+            };
         let slot = Slot::new(kind, anchor_id, event_id, expires_at, 0);
         if let Some(mut bucket) = self.bucket_for(map, conv) {
             bucket.store(slot, now);
@@ -268,16 +274,26 @@ impl AnchorPool {
         if conv.is_empty() {
             return None;
         }
+        let ttl = self.ttl_seconds(scene)?;
         let map = self.map(scene)?;
         let mut bucket = map.get_mut(conv)?;
         bucket.prune(now);
         let index = bucket.claim_index()?;
         let slot = &mut bucket.slots[index];
         slot.used += 1;
+        let event_fresh = match slot.kind {
+            AnchorKind::Event => true,
+            AnchorKind::Message => {
+                slot.expires_at - now >= ttl - PASSIVE_EVENT_MINUTES * SECONDS_PER_MINUTE
+            }
+        };
         let claim = Claim {
             kind: slot.kind,
             anchor_id: slot.id.to_string(),
-            event_id: slot.event_id.to_string(),
+            event_id: match event_fresh {
+                true => slot.event_id.to_string(),
+                false => String::new(),
+            },
             seq: u32::from(slot.used),
         };
         let record = slot.record(scene, conv);
@@ -301,7 +317,8 @@ impl AnchorPool {
         Some(slot.record(scene, conv))
     }
 
-    pub fn restore(&self, records: impl IntoIterator<Item = AnchorRecord>) {
+    pub fn restore(&self, records: impl IntoIterator<Item = AnchorRecord>, now: i64) -> usize {
+        let mut kept = 0usize;
         for record in records {
             if record.conv.is_empty() || record.anchor_id.is_empty() {
                 continue;
@@ -309,6 +326,12 @@ impl AnchorPool {
             let Some(map) = self.map(record.scene) else {
                 continue;
             };
+            let Some(ttl) = self.ttl_seconds(record.scene) else {
+                continue;
+            };
+            if record.expires_at <= now || record.expires_at > now + ttl {
+                continue;
+            }
             let slot = Slot::new(
                 record.kind,
                 record.anchor_id.as_str(),
@@ -316,7 +339,7 @@ impl AnchorPool {
                 record.expires_at,
                 record.used,
             );
-            let now = record.expires_at;
+            kept += 1;
             if let Some(mut bucket) = map.get_mut(record.conv.as_str()) {
                 bucket.store(slot, now);
                 continue;
@@ -325,6 +348,7 @@ impl AnchorPool {
             bucket.store(slot, now);
             map.insert(Box::from(record.conv.as_str()), bucket);
         }
+        kept
     }
 
     pub fn retain(&self, now: i64) -> usize {
@@ -394,7 +418,7 @@ mod tests {
     #[test]
     fn claim_drains_the_soonest_deadline_before_touching_the_fresh_one() {
         let pool = pool();
-        message(&pool, "g1", "old", NOW - 600).expect("入库");
+        message(&pool, "g1", "old", NOW - 60).expect("入库");
         message(&pool, "g1", "new", NOW).expect("入库");
         for expected in 1..=PASSIVE_MAX_USES {
             let claim = claimed(&pool, "g1", NOW).expect("有锚点");
@@ -494,54 +518,111 @@ mod tests {
         assert_eq!(pool.live(Scene::Group, "g1", NOW), 2, "两种锚点互不覆盖");
         for _ in 0..PASSIVE_MAX_USES {
             let claim = claimed(&pool, "g1", NOW).expect("有锚点");
-            assert_eq!(claim.anchor_id, "m1", "先把消息锚点抽干");
-            assert_eq!(claim.kind, AnchorKind::Message);
+            assert_eq!(claim.anchor_id, "evt1", "事件锚点 5 分钟先死, 所以先抽干它");
+            assert_eq!(claim.kind, AnchorKind::Event);
         }
-        let second = claimed(&pool, "g1", NOW).expect("消息锚点抽干后轮到事件锚点");
-        assert_eq!(second.anchor_id, "evt1");
-        assert_eq!(second.kind, AnchorKind::Event, "事件锚点要带出自己的类型");
+        let second = claimed(&pool, "g1", NOW).expect("事件锚点抽干后轮到消息锚点");
+        assert_eq!(second.anchor_id, "m1");
+        assert_eq!(second.kind, AnchorKind::Message, "消息锚点要带出自己的类型");
         assert_eq!(
             second.seq, 1,
-            "事件锚点有自己的 5 次额度, 不与消息锚点共享"
+            "消息锚点有自己的 5 次额度, 不与事件锚点共享"
         );
     }
 
     #[test]
     fn restore_keeps_progress_and_rejects_garbage() {
         let pool = pool();
-        pool.restore([
-            AnchorRecord {
-                scene: Scene::Group,
-                conv: String::from("g1"),
-                kind: AnchorKind::Message,
-                anchor_id: String::from("m1"),
-                event_id: String::from("e1"),
-                expires_at: NOW + 60,
-                used: 3,
-            },
-            AnchorRecord {
-                scene: Scene::Channel,
-                conv: String::from("ch1"),
-                kind: AnchorKind::Message,
-                anchor_id: String::from("m9"),
-                event_id: String::new(),
-                expires_at: NOW + 60,
-                used: 0,
-            },
-            AnchorRecord {
-                scene: Scene::Group,
-                conv: String::new(),
-                kind: AnchorKind::Message,
-                anchor_id: String::from("bad"),
-                event_id: String::new(),
-                expires_at: NOW + 60,
-                used: 0,
-            },
-        ]);
+        let kept = pool.restore(
+            [
+                AnchorRecord {
+                    scene: Scene::Group,
+                    conv: String::from("g1"),
+                    kind: AnchorKind::Message,
+                    anchor_id: String::from("m1"),
+                    event_id: String::from("e1"),
+                    expires_at: NOW + 60,
+                    used: 3,
+                },
+                AnchorRecord {
+                    scene: Scene::Group,
+                    conv: String::from("g2"),
+                    kind: AnchorKind::Message,
+                    anchor_id: String::from("m2"),
+                    event_id: String::from("e2"),
+                    expires_at: NOW + 59 * SECONDS_PER_MINUTE + SECONDS_PER_MINUTE,
+                    used: 0,
+                },
+                AnchorRecord {
+                    scene: Scene::Channel,
+                    conv: String::from("ch1"),
+                    kind: AnchorKind::Message,
+                    anchor_id: String::from("m9"),
+                    event_id: String::new(),
+                    expires_at: NOW + 60,
+                    used: 0,
+                },
+                AnchorRecord {
+                    scene: Scene::Group,
+                    conv: String::new(),
+                    kind: AnchorKind::Message,
+                    anchor_id: String::from("bad"),
+                    event_id: String::new(),
+                    expires_at: NOW + 60,
+                    used: 0,
+                },
+            ],
+            NOW,
+        );
+        assert_eq!(kept, 1, "超出本地 TTL 的旧锚点必须丢掉, 不能带进池里");
         let claim = claimed(&pool, "g1", NOW).expect("重启后要能立刻被动回复");
         assert_eq!(claim.seq, 4, "used=3 说明已经发过 3 条");
         assert_eq!(pool.live(Scene::Group, "g1", NOW), 1);
         assert_eq!(pool.conversations(Scene::Group), 1, "脏记录必须被丢掉");
+        assert!(claimed(&pool, "g2", NOW).is_none(), "过期锚点不能复活");
+    }
+
+    #[test]
+    fn passive_ttl_stays_inside_the_msg_id_window() {
+        assert!(
+            PASSIVE_TTL_GROUP_MINUTES * SECONDS_PER_MINUTE < 60 * SECONDS_PER_MINUTE,
+            "群聊 msg_id 窗口是 60 分钟, 池里不能留更老的锚点"
+        );
+        assert!(
+            PASSIVE_TTL_C2C_MINUTES * SECONDS_PER_MINUTE < 60 * SECONDS_PER_MINUTE,
+            "私聊同理"
+        );
+        let event = PASSIVE_EVENT_MINUTES * SECONDS_PER_MINUTE;
+        let message = PASSIVE_TTL_GROUP_MINUTES * SECONDS_PER_MINUTE;
+        assert!(event < message, "event_id 只有 5 分钟, 必须比 msg_id 先死");
+    }
+
+    #[test]
+    fn stale_message_anchors_drop_the_event_id_and_keep_the_msg_id() {
+        let pool = pool();
+        message(&pool, "g1", "m1", NOW).expect("入库");
+        let fresh = claimed(&pool, "g1", NOW).expect("有锚点");
+        assert_eq!(fresh.event_id, "e", "5 分钟内的 event_id 可以带");
+        let later = NOW + 6 * SECONDS_PER_MINUTE;
+        let stale = claimed(&pool, "g1", later).expect("msg_id 还在窗口里");
+        assert_eq!(stale.anchor_id, "m1", "msg_id 60 分钟内仍可复用");
+        assert!(
+            stale.event_id.is_empty(),
+            "过了 5 分钟必须摘掉 event_id, 否则平台判事件无效"
+        );
+    }
+
+    #[test]
+    fn event_anchors_die_with_the_event_window() {
+        let pool = pool();
+        pool.push(Scene::Group, "g1", AnchorKind::Event, "evt1", "", NOW)
+            .expect("入库");
+        let ttl = PASSIVE_EVENT_MINUTES * SECONDS_PER_MINUTE;
+        assert_eq!(pool.live(Scene::Group, "g1", NOW + ttl - 1), 1);
+        assert!(
+            claimed(&pool, "g1", NOW + ttl + 1).is_none(),
+            "event_id 只有 5 分钟, 过期的事件锚点不能再被抽到"
+        );
     }
 
     #[test]
@@ -572,6 +653,10 @@ mod tests {
         let _ = claimed(&pool, "g1", NOW);
         let again = message(&pool, "g1", "m1", NOW + 10).expect("入库");
         assert_eq!(again.used, 1, "同一锚点再入站不能把 used 归零");
-        assert_eq!(again.expires_at, NOW + 10 + 59 * 60, "过期时间只能往后推");
+        assert_eq!(
+            again.expires_at,
+            NOW + 10 + PASSIVE_TTL_GROUP_MINUTES * SECONDS_PER_MINUTE,
+            "过期时间只能往后推"
+        );
     }
 }

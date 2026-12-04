@@ -542,18 +542,21 @@ impl Bot {
         {
             Ok(rows) => {
                 let total = rows.len();
-                pool.restore(rows.into_iter().map(|row| aurorix_api::AnchorRecord {
-                    scene: row.scene,
-                    conv: row.conv,
-                    kind: row.kind,
-                    anchor_id: row.anchor_id,
-                    event_id: row.event_id,
-                    expires_at: row.expires_at,
-                    used: row.used,
-                }));
+                let kept = pool.restore(
+                    rows.into_iter().map(|row| aurorix_api::AnchorRecord {
+                        scene: row.scene,
+                        conv: row.conv,
+                        kind: row.kind,
+                        anchor_id: row.anchor_id,
+                        event_id: row.event_id,
+                        expires_at: row.expires_at,
+                        used: row.used,
+                    }),
+                    crate::pipeline::now_secs(),
+                );
                 runtime
                     .logger
-                    .info(MODULE, &format!("被动锚点已恢复 {total} 条"));
+                    .info(MODULE, &format!("被动锚点已恢复 {kept}/{total} 条"));
             }
             Err(error) => runtime.logger.warn(
                 MODULE,
