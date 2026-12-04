@@ -39,6 +39,24 @@ pub const CLEAR_LABEL: &str = "清晰度上升";
 pub const NOISE_LABEL: &str = "干扰减弱";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Curve {
+    pub zoom_step: f64,
+    pub noise_decay: f64,
+}
+
+impl Curve {
+    pub const PHIGROS: Curve = Curve {
+        zoom_step: ZOOM_STEP,
+        noise_decay: NOISE_DECAY,
+    };
+
+    pub const ARCAEA: Curve = Curve {
+        zoom_step: 1.09,
+        noise_decay: 0.70,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stage {
     pub step: usize,
     pub zoom: f64,
@@ -88,6 +106,10 @@ pub fn op_plan(seed: u64) -> Vec<&'static str> {
 }
 
 pub fn stage(seed: u64, step: usize) -> Stage {
+    stage_with(Curve::PHIGROS, seed, step)
+}
+
+pub fn stage_with(curve: Curve, seed: u64, step: usize) -> Stage {
     let plan = op_plan(seed);
     let last = step.clamp(1, STEPS + 1);
     let mut stage = Stage {
@@ -100,7 +122,7 @@ pub fn stage(seed: u64, step: usize) -> Stage {
     for op in plan.iter().take(last - 1) {
         match *op {
             OP_ZOOM => {
-                stage.zoom = (stage.zoom * ZOOM_STEP).min(1.0);
+                stage.zoom = (stage.zoom * curve.zoom_step).min(1.0);
                 stage.label = ZOOM_LABEL;
             }
             OP_CLEAR => {
@@ -108,7 +130,7 @@ pub fn stage(seed: u64, step: usize) -> Stage {
                 stage.label = CLEAR_LABEL;
             }
             OP_NOISE => {
-                stage.noise *= NOISE_DECAY;
+                stage.noise *= curve.noise_decay;
                 stage.label = NOISE_LABEL;
             }
             _ => {}
@@ -193,6 +215,18 @@ mod tests {
         assert!((clean.level - 1.0).abs() < f64::EPSILON);
         assert!((clean.zoom - 1.0).abs() < f64::EPSILON);
         assert!((clean.noise).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn arcaea_curve_stays_narrower_than_the_phigros_one() {
+        for seed in SEEDS {
+            let arcaea = stage_with(Curve::ARCAEA, seed, STEPS + 1);
+            let phigros = stage_with(Curve::PHIGROS, seed, STEPS + 1);
+            assert!(arcaea.zoom < phigros.zoom, "{arcaea:?} {phigros:?}");
+            assert!(arcaea.zoom < 0.62, "收局只露六成不到: {}", arcaea.zoom);
+            assert!(arcaea.noise < phigros.noise);
+            assert_eq!(stage(seed, 3), stage_with(Curve::PHIGROS, seed, 3));
+        }
     }
 
     #[test]
