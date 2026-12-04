@@ -488,3 +488,45 @@ fn explicit_alias_outranks_derived_initials() {
         "派生首字母相撞时不能凭空造出唯一答案"
     );
 }
+
+#[test]
+fn reverse_prefix_needs_a_long_enough_key() {
+    let index = SongIndex::new(vec![
+        SongCard::new("kugou", "kugou"),
+        SongCard::new("shortfr", "Short Alias").with_aliases([String::from("fr")]),
+    ]);
+    let spec = QuerySpec::new(DifficultySpec::default(), LevelSpec::new(1, 12));
+    assert_eq!(
+        index.query("kugoumusic", &spec).resolved_id(),
+        Some("kugou"),
+        "用户把名字写长时仍要命中真名"
+    );
+    for probe in ["freedomdive", "fr123456", "fr"] {
+        let outcome = index.query(probe, &spec);
+        if probe == "fr" {
+            continue;
+        }
+        assert!(
+            !matches!(outcome, Match::Exact(_) | Match::AutoSelected(_)),
+            "{probe} 不该被两字符别名靠反向前缀吃掉"
+        );
+    }
+    assert!(
+        !index
+            .judge("freedomdive", "shortfr", &spec, &JudgeOptions::default())
+            .is_correct(),
+        "猜歌更不能靠短别名反向前缀判对"
+    );
+    assert!(
+        index
+            .judge("fr", "shortfr", &spec, &JudgeOptions::default())
+            .is_correct(),
+        "显式别名本身仍然是对的"
+    );
+    assert!(
+        !index
+            .judge("f", "shortfr", &spec, &JudgeOptions::default())
+            .is_correct(),
+        "单字母噪声不许判对"
+    );
+}

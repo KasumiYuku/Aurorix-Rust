@@ -14,6 +14,12 @@ pub const INITIALS_MIN_LEN: usize = 2;
 
 pub const PINYIN_MIN_LEN: usize = 2;
 
+const REVERSE_MIN_ASCII: usize = 4;
+
+const REVERSE_MIN_NARROW: usize = 2;
+
+const REVERSE_MIN_COVERAGE: f32 = 0.45;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
     Title,
@@ -409,11 +415,23 @@ fn score_field(
     if !keys.fold.is_empty() && field.fold.starts_with(&keys.fold) {
         return Some((0.90 + 0.09 * coverage, Tier::Prefix));
     }
-    if !keys.cjk.is_empty() && keys.cjk.starts_with(&field.cjk) {
-        return Some((0.86 + 0.08 * coverage_of(field.runes, keys.runes), Tier::Prefix));
+    if !keys.cjk.is_empty()
+        && keys.cjk.starts_with(&field.cjk)
+        && field.runes >= reverse_min(&field.cjk)
+    {
+        let reverse = coverage_of(field.runes, keys.runes);
+        if reverse >= REVERSE_MIN_COVERAGE {
+            return Some((0.86 + 0.08 * reverse, Tier::Prefix));
+        }
     }
-    if !keys.fold.is_empty() && keys.fold.starts_with(&field.fold) {
-        return Some((0.86 + 0.08 * coverage_of(field.runes, keys.runes), Tier::Prefix));
+    if !keys.fold.is_empty()
+        && keys.fold.starts_with(&field.fold)
+        && field.runes >= reverse_min(&field.fold)
+    {
+        let reverse = coverage_of(field.runes, keys.runes);
+        if reverse >= REVERSE_MIN_COVERAGE {
+            return Some((0.86 + 0.08 * reverse, Tier::Prefix));
+        }
     }
     if !keys.cjk.is_empty() && field.cjk.contains(&keys.cjk) {
         return Some((0.80 + 0.09 * coverage, Tier::Contains));
@@ -423,6 +441,13 @@ fn score_field(
     }
     let fuzzy = fuzzy_score(keys, field, matcher, options)?;
     Some((fuzzy, Tier::Fuzzy))
+}
+
+fn reverse_min(field: &str) -> usize {
+    match field.chars().next() {
+        Some(ch) if !ch.is_ascii() => REVERSE_MIN_NARROW,
+        _ => REVERSE_MIN_ASCII,
+    }
 }
 
 fn coverage_of(query: usize, target: usize) -> f32 {
