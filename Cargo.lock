@@ -203,6 +203,7 @@ dependencies = [
 name = "aurorix-arcaea-plugin"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "aurorix-buttons",
  "aurorix-core",
  "aurorix-db",
