@@ -236,7 +236,8 @@ impl ImageHost {
         let input = UploadInput::new(bytes, filename, mime)
             .with_target(ctx.target.clone())
             .with_trace(ctx.trace)
-            .with_command(ctx.command);
+            .with_command(ctx.command)
+            .with_provider(ctx.provider);
         let (url, provider, session_scoped) = self.upload_to(&input, MediaKind::Image).await?;
         let (width, height) = probe_size(bytes).unwrap_or((0, 0));
         Ok(ResolvedImage {
@@ -268,7 +269,8 @@ impl ImageHost {
         let input = UploadInput::new(bytes, filename, mime)
             .with_target(ctx.target.clone())
             .with_trace(ctx.trace)
-            .with_command(ctx.command);
+            .with_command(ctx.command)
+            .with_provider(ctx.provider);
         let (url, provider, session_scoped) = self.upload_to(&input, kind).await?;
         Ok(ResolvedImage::uploaded(url, provider, session_scoped))
     }
@@ -323,7 +325,8 @@ impl ImageHost {
         let input = UploadInput::new(&data, filename, mime)
             .with_target(ctx.target.clone())
             .with_trace(ctx.trace)
-            .with_command(ctx.command);
+            .with_command(ctx.command)
+            .with_provider(ctx.provider);
         let (url, provider, session_scoped) = self.upload_to(&input, MediaKind::Image).await?;
         let (width, height) = probe_size(&data).unwrap_or((0, 0));
         Ok(ResolvedImage {
@@ -430,6 +433,15 @@ impl ImageHost {
                 continue;
             }
             candidates.push(Arc::clone(provider));
+        }
+        if !input.provider.is_empty() {
+            if let Some(index) = candidates
+                .iter()
+                .position(|provider| provider.name() == input.provider)
+            {
+                let preferred = candidates.remove(index);
+                candidates.insert(0, preferred);
+            }
         }
         if candidates.is_empty() {
             if skipped > 0 {
@@ -749,6 +761,38 @@ mod tests {
             registry_with(&["first", "second", "third", "fourth"]),
         );
         assert_eq!(host.providers(), vec!["first", "second", "fourth", "third"]);
+    }
+
+    #[test]
+    fn requested_provider_is_tried_first() {
+        let config = HostConfig {
+            providers: vec![
+                ProviderItem::new("alpha").with_priority(30),
+                ProviderItem::new("beta").with_priority(20),
+                ProviderItem::new("gamma").with_priority(10),
+            ],
+            whitelist: Vec::new(),
+        };
+        let host = host_with(config, registry_with(&["alpha", "beta", "gamma"]));
+        let bytes = png_bytes(8, 8);
+        let target = Target::new(Scene::Group, "g1");
+        let order = |input: &TestUploadInput<'_>| -> Vec<String> {
+            host.candidates_for(input, MediaKind::Image)
+                .expect("候选图床")
+                .iter()
+                .map(|provider| provider.name().to_string())
+                .collect()
+        };
+        let plain = TestUploadInput::new(&bytes, "a.png", "image/png").with_target(target.clone());
+        assert_eq!(order(&plain), vec!["alpha", "beta", "gamma"]);
+        let picked = TestUploadInput::new(&bytes, "a.png", "image/png")
+            .with_target(target)
+            .with_provider("gamma");
+        assert_eq!(
+            order(&picked),
+            vec!["gamma", "alpha", "beta"],
+            "指定图床必须排到最前面, 其余保持优先级兜底"
+        );
     }
 
     #[test]

@@ -41,15 +41,43 @@
 ## `src/cache.rs`
 
 - `pub const DEFAULT_CAPACITY: usize = 512`
+- `pub const DEFAULT_URL_CACHE_SECONDS: u64 = 21600`
+- `pub const DEFAULT_URL_CACHE_RENEWALS: u32 = 6`
+- `pub const DEFAULT_URL_CACHE_PROBE_PERCENT: u8 = 25`
+- `pub const MIN_URL_CACHE_PROBE_PERCENT: u8 = 1`
+- `pub const MAX_URL_CACHE_PROBE_PERCENT: u8 = 100`
+- `pub const DEFAULT_URL_CACHE_POLICY: UrlCachePolicy = UrlCachePolicy`
 - `pub struct DedupEntry`
+- `pub struct UrlCachePolicy`
+- `impl UrlCachePolicy`
+  - `pub fn new(seconds: u64, verify: bool, renewals: u32, probe_percent: u8) -> Self`
+  - `pub fn sanitized(self) -> Self`
+  - `pub fn lifetime_ms(&self) -> u64`
+  - `pub fn probe_interval_ms(&self) -> u64`
+- `pub fn url_cache_policy() -> UrlCachePolicy`
+- `pub fn set_url_cache_policy(policy: UrlCachePolicy)`
+- `pub fn set_url_cache_seconds(seconds: u64)`
+- `pub fn set_url_cache_verify(verify: bool)`
+- `pub fn set_url_cache_renewals(renewals: u32)`
+- `pub fn set_url_cache_probe_percent(percent: u8)`
+- `pub enum CacheLookup`
+- `impl CacheLookup`
+  - `pub fn usable(&self) -> Option<DedupEntry>`
+- `impl Inner`
 - `pub struct UploadDedupCache`
 - `impl UploadDedupCache`
   - `pub fn new(capacity: usize) -> Self`
+  - `pub fn with_policy(capacity: usize, policy: UrlCachePolicy) -> Self`
   - `pub fn capacity(&self) -> usize`
+  - `pub fn policy(&self) -> UrlCachePolicy`
+  - `pub fn set_policy(&self, policy: UrlCachePolicy)`
   - `pub fn len(&self) -> usize`
   - `pub fn is_empty(&self) -> bool`
   - `pub fn get(&self, key: &str) -> Option<DedupEntry>`
+  - `pub fn lookup(&self, key: &str) -> CacheLookup`
   - `pub fn put(&self, key: impl Into<String>, url: impl Into<String>, provider: impl Into<String>)`
+  - `pub fn renew(&self, key: &str) -> bool`
+  - `pub fn invalidate(&self, key: &str)`
   - `pub fn clear(&self)`
 
 ## `src/config.rs`
@@ -93,6 +121,7 @@
   - `pub fn dedup(&self) -> &Arc<UploadDedupCache>`
   - `pub fn is_probe_skipped(&self, provider: &str) -> bool`
 - `pub fn is_local(src: &str) -> bool`
+- `pub fn is_private_ip(ip: IpAddr) -> bool`
 
 ## `src/http.rs`
 
@@ -150,6 +179,15 @@
 - `pub fn truncate_for_log(raw: &[u8]) -> String`
 - `pub fn file_base_name(name: &str) -> String`
 
+## `src/image_size.rs`
+
+- `pub const PROBE_TIMEOUT: Duration = Duration::from_millis(1500)`
+- `pub const PROBE_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30)`
+- `pub const HEAD_PROBE_BYTES: usize = 16 * 1024`
+- `pub const MAX_PROBE_BYTES: usize = 32 * 1024`
+- `pub const CHROME_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"`
+- `pub fn probe(data: &[u8]) -> Option<(u32, u32)>`
+
 ## `src/input.rs`
 
 - `pub struct MediaInput`
@@ -164,11 +202,12 @@
 ## `src/lib.rs`
 
 - `pub use breaker::{ BreakerClock, BreakerConfig, BreakerEvent, BreakerSnapshot, BreakerVerdict, CircuitBreaker, DEFAULT_COOLDOWN_MAX, DEFAULT_COOLDOWN_MIN, DEFAULT_FAIL_THRESHOLD, }`
-- `pub use cache::{DedupEntry, UploadDedupCache}`
+- `pub use cache::{ set_url_cache_policy, set_url_cache_probe_percent, set_url_cache_renewals, set_url_cache_seconds, set_url_cache_verify, url_cache_policy, CacheLookup, DedupEntry, UploadDedupCache, UrlCachePolicy, DEFAULT_URL_CACHE_POLICY, DEFAULT_URL_CACHE_PROBE_PERCENT, DEFAULT_URL_CACHE_RENEWALS, DEFAULT_URL_CACHE_SECONDS, MAX_URL_CACHE_PROBE_PERCENT, MIN_URL_CACHE_PROBE_PERCENT, }`
 - `pub use config::{HostConfig, ProviderItem}`
 - `pub use error::{AssetError, AssetResult}`
 - `pub use host::{is_local, HostStats, ImageHost, ImageSource, MAX_CONCURRENT_IMAGES}`
 - `pub use http::{ BoxFuture, HttpClient, HttpMethod, HttpRequest, HttpResponse, Multipart, ReqwestClient, }`
+- `pub use image_size::{ probe, probe_dimensions, CHROME_USER_AGENT, HEAD_PROBE_BYTES, MAX_PROBE_BYTES, PROBE_TIMEOUT, }`
 - `pub use input::{decode, decode_image, MediaInput, MediaSource}`
 - `pub use official::{official_upload, set_official_upload, OfficialUploadFn, OfficialUploadRequest}`
 - `pub use provider::{MediaKind, MediaKinds, Provider, ResolvedImage, UploadContext, UploadInput}`
@@ -207,7 +246,7 @@
 - `pub use crate::http::BoxFuture`
 - `pub enum MediaKind`
 - `impl MediaKind`
-  - `pub const ALL: [MediaKind; 3] = [MediaKind::Image, MediaKind::Video, MediaKind::File]`
+  - `pub const ALL: [MediaKind; 3] = [MediaKind::Image, MediaKind::Video, MediaKind::Audio]`
   - `pub const fn bit(self) -> u8`
   - `pub const fn label(self) -> &'static str`
   - `pub fn of_mime(mime: &str) -> Self`
@@ -216,7 +255,7 @@
   - `pub const NONE: MediaKinds = MediaKinds(0)`
   - `pub const IMAGE: MediaKinds = MediaKinds(1)`
   - `pub const VIDEO: MediaKinds = MediaKinds(2)`
-  - `pub const FILE: MediaKinds = MediaKinds(4)`
+  - `pub const AUDIO: MediaKinds = MediaKinds(4)`
   - `pub const fn all() -> Self`
   - `pub fn from_bits(bits: u8) -> Self`
   - `pub fn contains(self, kind: MediaKind) -> bool`
@@ -228,12 +267,14 @@
   - `pub fn with_target(mut self, target: Target) -> Self`
   - `pub fn with_trace(mut self, trace: impl Into<String>) -> Self`
   - `pub fn with_command(mut self, command: impl Into<String>) -> Self`
+  - `pub fn with_provider(mut self, provider: impl Into<String>) -> Self`
   - `pub fn size(&self) -> u64`
 - `pub struct UploadContext<'a>`
 - `impl UploadContext<'a>`
   - `pub fn new(target: Target) -> Self`
   - `pub fn with_trace(mut self, trace: &'a str) -> Self`
   - `pub fn with_command(mut self, command: &'a str) -> Self`
+  - `pub fn with_provider(mut self, provider: &'a str) -> Self`
 - `pub struct ResolvedImage`
 - `impl ResolvedImage`
   - `pub fn passthrough(url: impl Into<String>) -> Self`
@@ -404,7 +445,6 @@
   - `pub fn with_probe(mut self) -> Self`
   - `pub fn calls(&self) -> u32`
 - `pub trait ResultExt<T>`
-- `pub fn official_lock() -> MutexGuard<'static, ()>`
 - `pub fn png_bytes(width: u32, height: u32) -> Vec<u8>`
 - `pub struct FakeClock`
 - `impl FakeClock`

@@ -418,8 +418,6 @@ impl Router {
         };
         if let Some(out) = reply.as_mut() {
             out.stamp_plugin(&invocation.plugin);
-            // 命令声明了 no_footer 就落到回复上：底栏按钮是在发送阶段读 reply.no_footer 决定的，
-            // 这里不转发的话 CommandSpec::no_footer() 就是个不起作用的开关。
             if invocation.no_footer {
                 out.no_footer = true;
             }

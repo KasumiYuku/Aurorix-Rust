@@ -100,6 +100,7 @@ pub struct UploadInput<'a> {
     pub target: Target,
     pub trace: String,
     pub command: String,
+    pub provider: String,
 }
 
 impl<'a> UploadInput<'a> {
@@ -111,6 +112,7 @@ impl<'a> UploadInput<'a> {
             target: Target::default(),
             trace: String::new(),
             command: String::new(),
+            provider: String::new(),
         }
     }
 
@@ -129,6 +131,11 @@ impl<'a> UploadInput<'a> {
         self
     }
 
+    pub fn with_provider(mut self, provider: impl Into<String>) -> Self {
+        self.provider = provider.into();
+        self
+    }
+
     pub fn size(&self) -> u64 {
         self.bytes.len() as u64
     }
@@ -139,6 +146,7 @@ pub struct UploadContext<'a> {
     pub target: Target,
     pub trace: &'a str,
     pub command: &'a str,
+    pub provider: &'a str,
 }
 
 impl<'a> UploadContext<'a> {
@@ -147,6 +155,7 @@ impl<'a> UploadContext<'a> {
             target,
             trace: "",
             command: "",
+            provider: "",
         }
     }
 
@@ -157,6 +166,11 @@ impl<'a> UploadContext<'a> {
 
     pub fn with_command(mut self, command: &'a str) -> Self {
         self.command = command;
+        self
+    }
+
+    pub fn with_provider(mut self, provider: &'a str) -> Self {
+        self.provider = provider;
         self
     }
 }

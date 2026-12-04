@@ -384,7 +384,6 @@ impl Pipeline {
         })
     }
 
-    /// 当前配置的整份快照。热重载会把它整体换掉, 所以**不要跨 await 缓存**。
     pub fn config(&self) -> Arc<BotConfig> {
         self.settings.snapshot()
     }
@@ -731,7 +730,6 @@ impl Pipeline {
         self.track_guide(&context, reply, &report).await;
         report
     }
-
 
     async fn track_guide(
         &self,
@@ -2277,7 +2275,7 @@ impl Pipeline {
                 message.scene,
                 message.user.clone(),
                 message.username.clone().unwrap_or_default(),
-                message.raw_content.clone(),
+                inbox_content(message),
                 message.message_id.clone(),
             ));
         }
@@ -2781,6 +2779,31 @@ fn mime_of(filename: &str) -> &'static str {
     }
 }
 
+fn inbox_content(message: &MessageEvent) -> String {
+    let mut content = message.raw_content.clone();
+    for attachment in &message.attachments {
+        if !attachment.content_type.starts_with("image/") || attachment.url.is_empty() {
+            continue;
+        }
+        if !content.is_empty() {
+            content.push('\n');
+        }
+        let name = match attachment.filename.is_empty() {
+            true => "图片",
+            false => attachment.filename.as_str(),
+        };
+        content.push_str("![");
+        content.push_str(name);
+        content.push_str("](");
+        content.push_str(&attachment.url);
+        content.push(')');
+    }
+    if content.trim().is_empty() && !message.attachments.is_empty() {
+        return String::from("[附件]");
+    }
+    content
+}
+
 pub fn classify_send_error(error: &ApiError) -> (&'static str, Level) {
     match error {
         ApiError::Platform(business) => match business.kind() {
@@ -3080,7 +3103,6 @@ mod tests {
             "同一条消息里同一个用户只能被 @ 一次: {prefix}"
         );
     }
-
 
     #[test]
     fn supersede_key_is_scoped_by_scene_target_and_slot() {

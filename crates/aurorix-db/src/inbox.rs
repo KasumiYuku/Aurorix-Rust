@@ -556,7 +556,8 @@ fn like_pattern(query: &str) -> String {
 }
 
 pub fn preview(content: &str) -> String {
-    let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = flatten_images(content);
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let runes: Vec<char> = collapsed.chars().collect();
     if runes.len() > PREVIEW_RUNES {
         let mut out: String = runes[..PREVIEW_RUNES].iter().collect();
@@ -564,6 +565,28 @@ pub fn preview(content: &str) -> String {
         return out;
     }
     collapsed
+}
+
+fn flatten_images(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(start) = rest.find("![") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(close) = after.find("](") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let tail = &after[close + 2..];
+        let Some(end) = tail.find(')') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        out.push_str("[图片]");
+        rest = &tail[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -575,6 +598,15 @@ mod tests {
         assert_eq!(preview("a \n\t b"), "a b");
     }
 
+    #[test]
+    fn preview_replaces_images_with_a_placeholder() {
+        assert_eq!(preview("![图片](https://x/a.png)"), "[图片]");
+        assert_eq!(
+            preview("看图\n![shot](https://x/b.png) 好看"),
+            "看图 [图片] 好看"
+        );
+        assert_eq!(preview("![alt] 不是图片"), "![alt] 不是图片");
+    }
     #[test]
     fn preview_truncates_at_sixty_runes() {
         let long = "字".repeat(PREVIEW_RUNES + 5);

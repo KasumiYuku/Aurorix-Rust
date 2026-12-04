@@ -1,9 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ComponentProps } from 'react'
 import { useSearchParams } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Markdown from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import 'katex/dist/katex.min.css'
 import {
   Badge,
   Button,
@@ -46,28 +50,69 @@ function clock(iso: string): string {
   return at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+function decodeQq(raw: string): string {
+  if (!raw.includes('%') && !raw.includes('+')) return raw
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, '%20'))
+  } catch {
+    return raw
+  }
+}
+
+function escapeLabel(text: string): string {
+  return text.replace(/([\\[\]`*_~|<>#!()])/g, '\\$1')
+}
+
+function attr(tag: string, name: string): string {
+  const match = tag.match(new RegExp(`\\b${name}="([^"]*)"`))
+  return match ? match[1] : ''
+}
+
+function cmdLink(tag: string): string {
+  const command = decodeQq(attr(tag, 'text'))
+  const label = decodeQq(attr(tag, 'show')) || command
+  return `[${escapeLabel(label || '指令')}](qqcmd:${encodeURIComponent(command)})`
+}
+
 function normalizeQQMarkdown(raw: string): string {
   return raw
-    .replace(/<qqbot-cmd-input\b[^>]*?show="([^"]*)"[^>]*?\/?>/g, '`$1`')
-    .replace(/<qqbot-cmd-input\b[^>]*?text="([^"]*)"[^>]*?\/?>/g, '`$1`')
-    .replace(/<qqbot-cmd-enter\b[^>]*?text="([^"]*)"[^>]*?\/?>/g, '`$1`')
+    .replace(/<qqbot-cmd-input\b[^>]*?\/?>/g, (tag) => cmdLink(tag))
+    .replace(/<qqbot-cmd-enter\b[^>]*?\/?>/g, (tag) => cmdLink(tag))
     .replace(/<qqbot-at-user\b[^>]*?id="([^"]*)"[^>]*?\/?>/g, '@$1')
     .replace(/<qqbot-at-everyone\s*\/?>/g, '@全体成员')
     .replace(/<@([A-Za-z0-9]+)>/g, '@$1')
     .replace(/(!\[[^\]]*?)\s*#\d+px\s*#\d+px\]/g, '$1]')
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
+const REMARK_PLUGINS: ComponentProps<typeof Markdown>['remarkPlugins'] = [
+  remarkGfm,
+  remarkBreaks,
+  remarkMath,
+]
+
+const REHYPE_PLUGINS: ComponentProps<typeof Markdown>['rehypePlugins'] = [
+  [rehypeKatex, { throwOnError: false, strict: false, output: 'html' }],
+]
 
 const mdComponents = {
   img: (props: { src?: string; alt?: string }) => (
     <img src={props.src} alt={props.alt ?? ''} className="my-1 max-h-72 rounded object-contain" />
   ),
-  a: (props: { href?: string; children?: React.ReactNode }) => (
-    <a href={props.href} target="_blank" rel="noreferrer" className="text-accent underline">
-      {props.children}
-    </a>
-  ),
+  a: (props: { href?: string; children?: React.ReactNode }) => {
+    const href = props.href ?? ''
+    if (href.startsWith('qqcmd:')) {
+      return (
+        <span className="text-accent" title={decodeQq(href.slice(6))}>
+          {props.children}
+        </span>
+      )
+    }
+    return (
+      <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">
+        {props.children}
+      </a>
+    )
+  },
   h1: (props: { children?: React.ReactNode }) => (
     <div className="mb-1 text-sm font-semibold">{props.children}</div>
   ),
@@ -102,7 +147,11 @@ const Bubble = memo(function Bubble({ msg, showSender }: { msg: InboxMessage; sh
           mine ? 'bg-sunk text-ink' : 'border border-line bg-surface text-ink',
         )}
       >
-        <Markdown remarkPlugins={REMARK_PLUGINS} components={mdComponents}>
+        <Markdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS}
+          components={mdComponents}
+        >
           {normalizeQQMarkdown(msg.content)}
         </Markdown>
       </div>
