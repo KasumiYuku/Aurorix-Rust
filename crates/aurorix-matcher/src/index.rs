@@ -72,6 +72,18 @@ impl Match {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchResult {
+    pub outcome: Match,
+    pub hits: Vec<Hit>,
+}
+
+impl SearchResult {
+    pub fn picked(&self) -> Option<&Hit> {
+        self.outcome.hit()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scope {
     All,
@@ -247,36 +259,44 @@ impl SongIndex {
             .collect()
     }
 
-    pub fn query(&self, raw: &str, spec: &QuerySpec) -> Match {
+    pub fn search(&self, raw: &str, spec: &QuerySpec, limit: usize) -> SearchResult {
         let parsed = parse_query(raw, spec);
-        let first = self.run(&parsed, Scope::All);
-        if !matches!(first, Match::NotFound { .. }) {
+        let Some(first) = self.search_once(&parsed, limit) else {
+            return SearchResult {
+                outcome: Match::NotFound {
+                    query: parsed.text.clone(),
+                },
+                hits: Vec::new(),
+            };
+        };
+        if !matches!(first.outcome, Match::NotFound { .. }) {
             return first;
         }
         let trimmed = raw.trim();
         if parsed.text == trimmed {
             return first;
         }
-        if QueryKeys::new(&parsed.text).is_empty() {
-            return first;
-        }
         let bare = RawQuery {
             text: trimmed.to_string(),
             ..RawQuery::default()
         };
-        self.run(&bare, Scope::All)
+        self.search_once(&bare, limit).unwrap_or(first)
     }
 
-    fn run(&self, parsed: &RawQuery, scope: Scope) -> Match {
+    fn search_once(&self, parsed: &RawQuery, limit: usize) -> Option<SearchResult> {
         let keys = QueryKeys::new(&parsed.text);
         if keys.is_empty() {
-            return Match::NotFound {
-                query: parsed.text.clone(),
-            };
+            return None;
         }
         let snapshot = self.snapshot.load();
-        let hits = self.scan(&snapshot, &keys, scope);
-        decide(hits, parsed.text.as_str(), &self.options)
+        let mut hits = self.scan(&snapshot, &keys, Scope::All);
+        let outcome = decide(hits.clone(), parsed.text.as_str(), &self.options);
+        hits.truncate(limit.max(1));
+        Some(SearchResult { outcome, hits })
+    }
+
+    pub fn query(&self, raw: &str, spec: &QuerySpec) -> Match {
+        self.search(raw, spec, self.options.top_k).outcome
     }
 
     fn scan(&self, snapshot: &Snapshot, keys: &QueryKeys, scope: Scope) -> Vec<Hit> {
