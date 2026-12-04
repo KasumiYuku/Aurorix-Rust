@@ -469,3 +469,22 @@ fn single_char_and_symbol_titles_are_judged_exactly() {
         );
     }
 }
+
+#[test]
+fn explicit_alias_outranks_derived_initials() {
+    let index = SongIndex::new(vec![
+        SongCard::new("galacticlove", "Galactic Love"),
+        SongCard::new("distortedfate", "Distorted Fate").with_aliases([String::from("df")]),
+    ]);
+    let spec = QuerySpec::new(DifficultySpec::default(), LevelSpec::new(1, 12));
+    let picked = index.query("df", &spec);
+    assert_eq!(picked.resolved_id(), Some("distortedfate"));
+    assert!(
+        index.judge("df", "distortedfate", &spec, &JudgeOptions::default()).is_correct()
+    );
+    let collided = index.query("gl", &spec);
+    assert!(
+        collided.is_ambiguous() || collided.resolved_id() == Some("galacticlove"),
+        "派生首字母相撞时不能凭空造出唯一答案"
+    );
+}
