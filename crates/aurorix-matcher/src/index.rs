@@ -409,6 +409,12 @@ fn score_field(
     if !keys.fold.is_empty() && field.fold.starts_with(&keys.fold) {
         return Some((0.90 + 0.09 * coverage, Tier::Prefix));
     }
+    if !keys.cjk.is_empty() && keys.cjk.starts_with(&field.cjk) {
+        return Some((0.86 + 0.08 * coverage_of(field.runes, keys.runes), Tier::Prefix));
+    }
+    if !keys.fold.is_empty() && keys.fold.starts_with(&field.fold) {
+        return Some((0.86 + 0.08 * coverage_of(field.runes, keys.runes), Tier::Prefix));
+    }
     if !keys.cjk.is_empty() && field.cjk.contains(&keys.cjk) {
         return Some((0.80 + 0.09 * coverage, Tier::Contains));
     }
