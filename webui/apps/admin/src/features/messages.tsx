@@ -44,10 +44,23 @@ function senderLabel(msg: InboxMessage): string {
   return msg.sender_name || msg.sender_id?.slice(0, 8) || '未知'
 }
 
-function clock(iso: string): string {
+function smartClock(iso: string): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime()) || at.getFullYear() < 2000) return ''
-  return at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  const hhmm = at.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+  const now = new Date()
+  const sameDay =
+    at.getFullYear() === now.getFullYear() &&
+    at.getMonth() === now.getMonth() &&
+    at.getDate() === now.getDate()
+  if (sameDay) return hhmm
+  const day = `${at.getMonth() + 1}月${at.getDate()}日`
+  if (at.getFullYear() === now.getFullYear()) return `${day} ${hhmm}`
+  return `${at.getFullYear()}年${day} ${hhmm}`
 }
 
 function decodeQq(raw: string): string {
@@ -74,13 +87,18 @@ function cmdLink(tag: string): string {
   return `[${escapeLabel(label || '指令')}](qqcmd:${encodeURIComponent(command)})`
 }
 
+function mentionLabel(id: string): string {
+  return /^[0-9A-Fa-f]{16,}$/.test(id) ? '@成员' : `@${id}`
+}
+
 function normalizeQQMarkdown(raw: string): string {
   return raw
     .replace(/<qqbot-cmd-input\b[^>]*?\/?>/g, (tag) => cmdLink(tag))
     .replace(/<qqbot-cmd-enter\b[^>]*?\/?>/g, (tag) => cmdLink(tag))
-    .replace(/<qqbot-at-user\b[^>]*?id="([^"]*)"[^>]*?\/?>/g, '@$1')
+    .replace(/<qqbot-at-user\b[^>]*?id="([^"]*)"[^>]*?\/?>/g, (_tag, id: string) => mentionLabel(id))
     .replace(/<qqbot-at-everyone\s*\/?>/g, '@全体成员')
-    .replace(/<@([A-Za-z0-9]+)>/g, '@$1')
+    .replace(/<@!?[^>]*>/g, '')
+    .replace(/@[0-9A-Fa-f]{16,}/g, '@成员')
     .replace(/(!\[[^\]]*?)\s*#\d+px\s*#\d+px\]/g, '$1]')
 }
 
@@ -139,7 +157,7 @@ const Bubble = memo(function Bubble({ msg, showSender }: { msg: InboxMessage; sh
     <div className={cn('flex flex-col gap-1', mine ? 'items-end' : 'items-start')}>
       <div className="flex items-center gap-2 px-1 text-xs text-ink-faint">
         <span className="max-w-[180px] truncate">{mine ? '机器人' : showSender ? senderLabel(msg) : ''}</span>
-        <span className="tabular-nums">{clock(msg.created_at)}</span>
+        <span className="tabular-nums">{smartClock(msg.created_at)}</span>
       </div>
       <div
         className={cn(
@@ -182,7 +200,10 @@ const ConversationRow = memo(function ConversationRow({
         <Badge>{sceneShort(conv.kind)}</Badge>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{displayName(conv)}</span>
       </span>
-      <span className="w-full truncate text-xs text-ink-faint">{conv.last_preview || '还没有消息'}</span>
+      <span className="flex w-full min-w-0 items-center gap-2 text-xs text-ink-faint">
+        <span className="min-w-0 flex-1 truncate">{conv.last_preview || '还没有消息'}</span>
+        <span className="shrink-0 tabular-nums">{smartClock(conv.last_at)}</span>
+      </span>
     </button>
   )
 })
