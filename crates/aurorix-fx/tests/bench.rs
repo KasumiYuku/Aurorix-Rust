@@ -210,7 +210,7 @@ fn zz_bench_effects() {
         };
         let slot = Stage {
             step: 4,
-            phase: aurorix_fx::Phase::Break,
+            phase: aurorix_fx::Phase::Brighten,
             zoom: 1.0,
             amount: 0.0,
             hero: 0.9,

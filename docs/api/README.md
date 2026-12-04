@@ -12,7 +12,7 @@
 | [`aurorix-buttons`](aurorix-buttons.md) | 149 |
 | [`aurorix-core`](aurorix-core.md) | 172 |
 | [`aurorix-db`](aurorix-db.md) | 503 |
-| [`aurorix-fx`](aurorix-fx.md) | 180 |
+| [`aurorix-fx`](aurorix-fx.md) | 179 |
 | [`aurorix-gateway`](aurorix-gateway.md) | 199 |
 | [`aurorix-log`](aurorix-log.md) | 215 |
 | [`aurorix-macros`](aurorix-macros.md) | 2 |

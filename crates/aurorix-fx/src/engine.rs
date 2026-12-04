@@ -22,7 +22,7 @@ pub const BLOCK_ALGORITHM: ResizeAlg = ResizeAlg::Interpolation(FilterType::Bili
 
 pub const BLUR_RADIUS_SCALE: f64 = 12.0;
 
-pub const BLOCK_SCALE: f64 = 14.0;
+pub const BLOCK_SCALE: f64 = 8.4;
 
 pub const CLARITY_SCALE: f64 = 0.5;
 

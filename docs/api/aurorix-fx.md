@@ -27,7 +27,7 @@
 - `pub const ZOOM_ALGORITHM: ResizeAlg = ResizeAlg::Interpolation(FilterType::Bilinear)`
 - `pub const BLOCK_ALGORITHM: ResizeAlg = ResizeAlg::Interpolation(FilterType::Bilinear)`
 - `pub const BLUR_RADIUS_SCALE: f64 = 12.0`
-- `pub const BLOCK_SCALE: f64 = 14.0`
+- `pub const BLOCK_SCALE: f64 = 8.4`
 - `pub const CLARITY_SCALE: f64 = 0.5`
 - `pub const MIN_BLOCK_SIDE: usize = 8`
 - `pub const MIN_ZOOM: f64 = 0.04`
@@ -167,7 +167,7 @@
 
 ## `src/recipe.rs`
 
-- `pub const BUDGET: f64 = 2.05`
+- `pub const BUDGET: f64 = 1.60`
 - `pub const HERO_MIN_WEIGHT: f64 = 0.55`
 - `pub const RECIPE_SALT: u64 = 0xA17C_0FF5_EED2_1B3D`
 - `pub struct Recipe`
@@ -185,22 +185,21 @@
 ## `src/timeline.rs`
 
 - `pub const STEPS: usize = 15`
-- `pub const ZOOM_FROM: f64 = 0.22`
+- `pub const ZOOM_FROM: f64 = 0.38`
 - `pub const ZOOM_TO: f64 = 0.90`
-- `pub const AMOUNT_FROM: f64 = 0.86`
+- `pub const AMOUNT_FROM: f64 = 0.48`
 - `pub const AMOUNT_TO: f64 = 0.06`
-- `pub const HERO_HOLD: usize = 7`
-- `pub const HERO_OFF: usize = 10`
-- `pub const ACCENT_HOLD: usize = 8`
-- `pub const ACCENT_OFF: usize = 15`
-- `pub const TEXTURE_HOLD: usize = 10`
-- `pub const TEXTURE_OFF: usize = 15`
-- `pub const TEXTURE_FLOOR: f64 = 0.08`
-- `pub const ACCENT_FLOOR: f64 = 0.0`
-- `pub const HERO_FLOOR: f64 = 0.0`
+- `pub const HERO_FROM: f64 = 0.80`
+- `pub const HERO_LAST: usize = 11`
+- `pub const ACCENT_FROM: f64 = 0.70`
+- `pub const ACCENT_LAST: usize = 13`
+- `pub const TEXTURE_FROM: f64 = 0.65`
+- `pub const TEXTURE_TO: f64 = 0.06`
 - `pub const TIMELINE_SALT: u64 = 0x7E11_3C05_5EED_9A41`
-- `pub const JITTER_LOW: f64 = 0.72`
-- `pub const JITTER_SPAN: f64 = 0.56`
+- `pub const JITTER_LOW: f64 = 0.94`
+- `pub const JITTER_SPAN: f64 = 0.12`
+- `pub const EASE_LINEAR: f64 = 0.80`
+- `pub const EASE_SMOOTH: f64 = 0.20`
 - `pub enum Phase`
 - `impl Phase`
   - `pub fn of(step: usize) -> Phase`

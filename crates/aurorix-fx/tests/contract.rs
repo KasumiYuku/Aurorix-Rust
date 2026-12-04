@@ -110,9 +110,9 @@ fn reveal_delivers_the_untouched_artwork() {
 fn clarity_forward_heroes_keep_more_detail() {
     let stage = aurorix_fx::Stage {
         step: 3,
-        phase: aurorix_fx::Phase::Fog,
-        zoom: 0.25,
-        amount: 0.80,
+        phase: aurorix_fx::Phase::Start,
+        zoom: 0.38,
+        amount: 0.48,
         hero: 1.0,
         accent: 1.0,
         texture: 1.0,
@@ -136,9 +136,9 @@ fn clarity_forward_heroes_keep_more_detail() {
 fn spotlight_widens_the_crop_without_revealing_everything() {
     let stage = aurorix_fx::Stage {
         step: 1,
-        phase: aurorix_fx::Phase::Fog,
-        zoom: 0.25,
-        amount: 0.82,
+        phase: aurorix_fx::Phase::Start,
+        zoom: 0.38,
+        amount: 0.48,
         hero: 1.0,
         accent: 1.0,
         texture: 1.0,
@@ -219,7 +219,7 @@ fn every_effect_changes_pixels() {
         };
         let flat = Stage {
             step: 4,
-            phase: aurorix_fx::Phase::Break,
+            phase: aurorix_fx::Phase::Brighten,
             zoom: 1.0,
             amount: 0.0,
             hero: 0.9,

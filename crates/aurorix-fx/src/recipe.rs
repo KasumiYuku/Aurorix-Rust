@@ -2,7 +2,7 @@ use rand::{rngs::StdRng, Rng, SeedableRng};
 
 use crate::effect::{conflicts, Category, Effect};
 
-pub const BUDGET: f64 = 2.05;
+pub const BUDGET: f64 = 1.60;
 
 pub const HERO_MIN_WEIGHT: f64 = 0.55;
 
@@ -132,11 +132,32 @@ mod tests {
     #[test]
     fn variants_are_all_valid_and_plentiful() {
         let all = variants();
-        assert!(all.len() >= 200, "{}", all.len());
+        assert!(all.len() >= 96, "{}", all.len());
         for recipe in &all {
             assert!(recipe.is_valid(), "{}", recipe.codes());
             assert!(recipe.weight() <= BUDGET, "{}", recipe.codes());
             assert_eq!(recipe.texture.category(), Category::Texture);
+        }
+    }
+
+    #[test]
+    fn every_new_hero_clears_the_threshold() {
+        let pool = heroes();
+        for effect in [
+            Effect::TileShuffle,
+            Effect::Voronoi,
+            Effect::Spotlight,
+            Effect::Duotone,
+            Effect::NeonEdge,
+            Effect::PrismEcho,
+        ] {
+            assert!(
+                pool.contains(&effect),
+                "{} 权重 {} 低于主角门槛 {}",
+                effect.code(),
+                effect.weight(),
+                HERO_MIN_WEIGHT
+            );
         }
     }
 
@@ -171,7 +192,7 @@ mod tests {
         for seed in 0..2000_u64 {
             distinct.insert(compose(seed).codes());
         }
-        assert!(distinct.len() >= 150, "{}", distinct.len());
+        assert!(distinct.len() >= 120, "{}", distinct.len());
     }
 
     #[test]
